@@ -6,10 +6,12 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ModelTraining
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -32,6 +34,7 @@ import com.ollamachat.ui.screens.chat.ChatScreen
 import com.ollamachat.ui.screens.home.HomeScreen
 import com.ollamachat.ui.screens.models.ModelsScreen
 import com.ollamachat.ui.screens.settings.SettingsScreen
+import com.ollamachat.ui.screens.autopilot.AutoPilotScreen
 
 sealed class Screen(
     val route: String,
@@ -60,6 +63,13 @@ sealed class Screen(
         unselectedIcon = Icons.Outlined.Settings
     )
 
+    data object AutoPilot : Screen(
+        route = "autopilot",
+        title = "AutoPilot",
+        selectedIcon = Icons.Filled.AutoAwesome,
+        unselectedIcon = Icons.Outlined.AutoAwesome
+    )
+
     data object Chat : Screen(
         route = "chat/{sessionId}",
         title = "Chat",
@@ -73,6 +83,7 @@ sealed class Screen(
 val bottomNavItems = listOf(
     Screen.Home,
     Screen.Models,
+    Screen.AutoPilot,
     Screen.Settings
 )
 
@@ -133,6 +144,10 @@ fun OllamaChatNavigation(
 
             composable(Screen.Models.route) {
                 ModelsScreen()
+            }
+
+            composable(Screen.AutoPilot.route) {
+                AutoPilotScreen()
             }
 
             composable(Screen.Settings.route) {
