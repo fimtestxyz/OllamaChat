@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
 
     implementation(libs.coil.compose)
+    implementation(libs.snakeyaml)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

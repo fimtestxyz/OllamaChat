@@ -34,6 +34,25 @@ import com.ollamachat.ui.components.ChatBubble
 import com.ollamachat.ui.components.LoadingIndicator
 import com.ollamachat.ui.components.MessageInput
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import com.ollamachat.ui.components.ChatBubble
+import com.ollamachat.ui.components.LoadingIndicator
+import com.ollamachat.ui.components.MessageInput
+import com.ollamachat.ui.screens.settings.SystemPromptProfile
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
@@ -44,6 +63,7 @@ fun ChatScreen(
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val sheetState = rememberModalBottomSheetState()
 
     // Scroll to bottom when new messages arrive
     LaunchedEffect(uiState.messages.size) {
@@ -64,14 +84,27 @@ fun ChatScreen(
                         Text(
                             text = uiState.session?.title ?: "Chat",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (uiState.session?.modelName != null) {
-                            Text(
-                                text = uiState.session!!.modelName.substringBefore(":"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (uiState.session?.modelName != null) {
+                                Text(
+                                    text = uiState.session!!.modelName.substringBefore(":"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (uiState.selectedProfile != null) {
+                                Text(
+                                    text = " • ${uiState.selectedProfile!!.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 },
@@ -80,6 +113,14 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back"
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::toggleProfileSelector) {
+                        Icon(
+                            imageVector = Icons.Default.Psychology,
+                            contentDescription = "System Prompt"
                         )
                     }
                 },
@@ -163,6 +204,69 @@ fun ChatScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (uiState.showProfileSelector) {
+            ModalBottomSheet(
+                onDismissRequest = viewModel::toggleProfileSelector,
+                sheetState = sheetState
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                        .heightIn(max = 500.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "System Prompt Profile",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+
+                    if (uiState.selectedProfile != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.padding(bottom = 24.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Active: ${uiState.selectedProfile!!.name}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(modifier = Modifier.padding(4.dp))
+                                Text(
+                                    text = uiState.currentSystemPrompt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+
+                    uiState.availableProfiles.forEach { profile ->
+                        val isSelected = profile.id == uiState.selectedProfile?.id
+                        ListItem(
+                            headlineContent = { Text(profile.name) },
+                            supportingContent = { Text(profile.description) },
+                            trailingContent = {
+                                if (isSelected) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                            modifier = androidx.compose.ui.Modifier.clickable {
+                                viewModel.selectProfile(profile)
+                            },
+                            colors = ListItemDefaults.colors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.padding(16.dp))
                 }
             }
         }

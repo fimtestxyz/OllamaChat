@@ -37,11 +37,14 @@ class PreferencesManager @Inject constructor(
         private val KEY_SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
         private val KEY_TEMPERATURE = floatPreferencesKey("temperature")
         private val KEY_THEME = stringPreferencesKey("theme")
+        private val KEY_SELECTED_PROFILE_ID = stringPreferencesKey("selected_profile_id")
+        private val KEY_SYSTEM_PROMPTS_YAML = stringPreferencesKey("system_prompts_yaml")
 
         private const val DEFAULT_SERVER_URL = "http://localhost:11434"
         private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
         private const val DEFAULT_TEMPERATURE = 0.7f
         private const val DEFAULT_THEME = "LIGHT"
+        private const val DEFAULT_PROFILE_ID = "tech_lead"
     }
 
     private val _themeFlow = MutableStateFlow(AppTheme.LIGHT)
@@ -65,6 +68,14 @@ class PreferencesManager @Inject constructor(
 
     val systemPrompt: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_SYSTEM_PROMPT] ?: "You are a helpful AI assistant."
+    }
+
+    val selectedProfileId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SELECTED_PROFILE_ID] ?: DEFAULT_PROFILE_ID
+    }
+
+    val systemPromptsYaml: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SYSTEM_PROMPTS_YAML]
     }
 
     val temperature: Flow<Float> = context.dataStore.data.map { prefs ->
@@ -112,6 +123,18 @@ class PreferencesManager @Inject constructor(
     suspend fun saveTheme(theme: AppTheme) {
         context.dataStore.edit { prefs ->
             prefs[KEY_THEME] = theme.name
+        }
+    }
+
+    suspend fun saveSelectedProfileId(id: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SELECTED_PROFILE_ID] = id
+        }
+    }
+
+    suspend fun saveSystemPromptsYaml(yaml: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SYSTEM_PROMPTS_YAML] = yaml
         }
     }
 

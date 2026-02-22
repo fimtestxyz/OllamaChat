@@ -9,11 +9,16 @@ import com.ollamachat.domain.model.MessageRole
 import com.ollamachat.domain.repository.ChatRepository
 import com.ollamachat.domain.usecase.GetChatSessionUseCase
 import com.ollamachat.domain.usecase.SendMessageUseCase
+import com.ollamachat.ui.screens.settings.PreloadedSystemProfiles
+import com.ollamachat.ui.screens.settings.SystemPromptProfile
+import com.ollamachat.util.YamlUtils
+import com.ollamachat.data.local.PreferencesManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -26,7 +31,11 @@ data class ChatUiState(
     val attachedImageLabel: String? = null,
     val attachedImageUri: String? = null,
     val attachedImageBase64: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val currentSystemPrompt: String = "",
+    val selectedProfile: SystemPromptProfile? = null,
+    val availableProfiles: List<SystemPromptProfile> = emptyList(),
+    val showProfileSelector: Boolean = false
 )
 
 @HiltViewModel
@@ -34,7 +43,8 @@ class ChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val getChatSessionUseCase: GetChatSessionUseCase,
     private val sendMessageUseCase: SendMessageUseCase,
-    private val chatRepository: ChatRepository
+    private val chatRepository: ChatRepository,
+    private val preferencesManager: PreferencesManager
 ) : ViewModel() {
 
     private val sessionId: String = savedStateHandle["sessionId"] ?: ""
@@ -45,20 +55,44 @@ class ChatViewModel @Inject constructor(
     private var streamingJob: Job? = null
 
     init {
-        loadSession()
+        loadData()
     }
 
-    private fun loadSession() {
+    private fun loadData() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
 
             try {
+                // First, load system settings (profiles)
+                val selectedProfileId = preferencesManager.selectedProfileId.first()
+                val customYaml = preferencesManager.systemPromptsYaml.first()
+
+                val profiles = if (customYaml != null) {
+                    YamlUtils.fromYaml(customYaml)
+                } else {
+                    PreloadedSystemProfiles
+                }
+
+                // Then, load the session
                 val session = getChatSessionUseCase(sessionId)
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    session = session,
-                    messages = session?.messages ?: emptyList()
-                )
+                if (session != null) {
+                    val profile = profiles.find { it.instruction == session.systemPrompt } ?:
+                                  profiles.find { it.id == selectedProfileId }
+
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        session = session,
+                        messages = session.messages,
+                        availableProfiles = profiles,
+                        selectedProfile = profile,
+                        currentSystemPrompt = session.systemPrompt
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        availableProfiles = profiles
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -152,6 +186,31 @@ class ChatViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    fun toggleProfileSelector() {
+        _uiState.value = _uiState.value.copy(showProfileSelector = !_uiState.value.showProfileSelector)
+    }
+
+    fun selectProfile(profile: SystemPromptProfile) {
+        viewModelScope.launch {
+            preferencesManager.saveSelectedProfileId(profile.id)
+            preferencesManager.saveSystemPrompt(profile.instruction)
+
+            val currentSession = _uiState.value.session
+            val updatedSession = currentSession?.copy(systemPrompt = profile.instruction)
+
+            if (updatedSession != null) {
+                chatRepository.saveSession(updatedSession)
+            }
+
+            _uiState.value = _uiState.value.copy(
+                selectedProfile = profile,
+                currentSystemPrompt = profile.instruction,
+                showProfileSelector = false,
+                session = updatedSession
+            )
+        }
     }
 
     fun attachImage(uri: String, label: String, base64: String) {

@@ -8,6 +8,7 @@ import com.ollamachat.domain.repository.ModelRepository
 import com.ollamachat.domain.usecase.GetInstalledModelsUseCase
 import com.ollamachat.domain.usecase.TestConnectionUseCase
 import com.ollamachat.ui.theme.AppTheme
+import com.ollamachat.util.YamlUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,12 +31,12 @@ data class SettingsUiState(
     val selectedTheme: AppTheme = AppTheme.LIGHT,
     val showThemeDropdown: Boolean = false,
     val transientError: String? = null,
-    // New flags / data (not yet used by UI, but ready)
     val showSettingsSaved: Boolean = false,
     val autoSetDefaultModelFromTest: Boolean = false,
     val systemProfiles: List<SystemPromptProfile> = emptyList(),
     val selectedProfileId: String? = null,
-    val showProfileDropdown: Boolean = false
+    val showProfileDropdown: Boolean = false,
+    val systemPromptsYaml: String = ""
 )
 
 @HiltViewModel
@@ -61,6 +62,16 @@ class SettingsViewModel @Inject constructor(
             val temperature = preferencesManager.temperature.first()
             val availableModels = modelRepository.getAvailableModels()
             val theme = preferencesManager.getTheme()
+            val selectedProfileId = preferencesManager.selectedProfileId.first()
+            val customYaml = preferencesManager.systemPromptsYaml.first()
+
+            val profiles = if (customYaml != null) {
+                YamlUtils.fromYaml(customYaml)
+            } else {
+                PreloadedSystemProfiles
+            }
+
+            val yamlToDisplay = customYaml ?: YamlUtils.toYaml(PreloadedSystemProfiles)
 
             _uiState.value = _uiState.value.copy(
                 serverUrl = serverUrl,
@@ -69,7 +80,9 @@ class SettingsViewModel @Inject constructor(
                 temperature = temperature,
                 availableModels = availableModels,
                 selectedTheme = theme,
-                systemProfiles = PreloadedSystemProfiles
+                systemProfiles = profiles,
+                selectedProfileId = selectedProfileId,
+                systemPromptsYaml = yamlToDisplay
             )
         }
     }
@@ -84,6 +97,10 @@ class SettingsViewModel @Inject constructor(
 
     fun onSystemPromptChange(prompt: String) {
         _uiState.value = _uiState.value.copy(systemPrompt = prompt)
+    }
+
+    fun onSystemPromptsYamlChange(yaml: String) {
+        _uiState.value = _uiState.value.copy(systemPromptsYaml = yaml)
     }
 
     fun onTemperatureChange(temp: Float) {
@@ -182,6 +199,8 @@ class SettingsViewModel @Inject constructor(
         preferencesManager.saveSystemPrompt(_uiState.value.systemPrompt)
         preferencesManager.saveTemperature(_uiState.value.temperature)
         preferencesManager.saveTheme(_uiState.value.selectedTheme)
+        preferencesManager.saveSelectedProfileId(_uiState.value.selectedProfileId ?: "")
+        preferencesManager.saveSystemPromptsYaml(_uiState.value.systemPromptsYaml)
     }
 
     private suspend fun saveDefaultModelOnly(model: String) {
@@ -192,6 +211,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true)
             try {
+                // Before saving, parse YAML to ensure it's valid and update system profiles
+                val profiles = YamlUtils.fromYaml(_uiState.value.systemPromptsYaml)
+                if (profiles.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(systemProfiles = profiles)
+                }
+
                 saveSettingsInternal()
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
@@ -215,6 +240,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true)
             try {
+                // Also update system profiles from YAML here
+                val profiles = YamlUtils.fromYaml(_uiState.value.systemPromptsYaml)
+                if (profiles.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(systemProfiles = profiles)
+                }
                 saveSettingsInternal()
             } catch (_: Exception) {
                 // ignore here; testConnection will show failure if needed

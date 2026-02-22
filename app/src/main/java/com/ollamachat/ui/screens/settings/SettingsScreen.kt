@@ -420,6 +420,27 @@ fun SettingsScreen(
                 )
             }
 
+            // System Prompt Profiles YAML Section
+            SectionCard(title = "System Prompt Profiles (YAML)") {
+                Text(
+                    text = "Edit the YAML below to customize available profiles. Use 'Save Settings' to apply changes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+
+                OutlinedTextField(
+                    value = uiState.systemPromptsYaml,
+                    onValueChange = viewModel::onSystemPromptsYamlChange,
+                    label = { Text("Profiles YAML") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    minLines = 10
+                )
+            }
+
             // Temperature Section
             SectionCard(title = "Temperature") {
                 Text(
