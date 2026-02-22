@@ -21,6 +21,9 @@ data class ModelsUiState(
     val availableModels: List<String> = emptyList(),
     val connectionStatus: ConnectionResult? = null,
     val isPulling: String? = null,
+    val pullProgress: Float = 0f,
+    val customModelName: String = "",
+    val deletingModelName: String? = null,
     val error: String? = null
 )
 
@@ -68,11 +71,13 @@ class ModelsViewModel @Inject constructor(
 
     fun pullModel(modelName: String) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isPulling = modelName)
+            // mark which model is being pulled
+            _uiState.value = _uiState.value.copy(isPulling = modelName, pullProgress = 0f)
 
             val result = pullModelUseCase(modelName) { progress ->
-                // Update progress in UI
+                // Update progress in UI (both global and for any installed entry)
                 _uiState.value = _uiState.value.copy(
+                    pullProgress = progress,
                     installedModels = _uiState.value.installedModels.map { model ->
                         if (model.name == modelName) {
                             model.copy(isDownloading = true, downloadProgress = progress)
@@ -85,12 +90,13 @@ class ModelsViewModel @Inject constructor(
 
             result.fold(
                 onSuccess = {
-                    _uiState.value = _uiState.value.copy(isPulling = null)
+                    _uiState.value = _uiState.value.copy(isPulling = null, pullProgress = 0f)
                     loadModels() // Refresh list
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
                         isPulling = null,
+                        pullProgress = 0f,
                         error = error.message
                     )
                 }
@@ -98,15 +104,33 @@ class ModelsViewModel @Inject constructor(
         }
     }
 
+    fun onCustomModelNameChange(name: String) {
+        _uiState.value = _uiState.value.copy(customModelName = name)
+    }
+
+    fun pullCustomModel() {
+        val name = _uiState.value.customModelName.trim()
+        if (name.isEmpty()) return
+        pullModel(name)
+    }
+
     fun deleteModel(modelName: String) {
         viewModelScope.launch {
+            // mark as deleting for immediate UI feedback
+            _uiState.value = _uiState.value.copy(deletingModelName = modelName)
+
             val result = deleteModelUseCase(modelName)
             result.fold(
                 onSuccess = {
+                    // clear deleting flag and refresh list
+                    _uiState.value = _uiState.value.copy(deletingModelName = null)
                     loadModels()
                 },
                 onFailure = { error ->
-                    _uiState.value = _uiState.value.copy(error = error.message)
+                    _uiState.value = _uiState.value.copy(
+                        deletingModelName = null,
+                        error = error.message
+                    )
                 }
             )
         }

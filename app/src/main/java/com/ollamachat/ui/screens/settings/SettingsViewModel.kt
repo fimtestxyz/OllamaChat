@@ -28,7 +28,8 @@ data class SettingsUiState(
     val isLoadingModels: Boolean = false,
     val showModelDropdown: Boolean = false,
     val selectedTheme: AppTheme = AppTheme.LIGHT,
-    val showThemeDropdown: Boolean = false
+    val showThemeDropdown: Boolean = false,
+    val transientError: String? = null
 )
 
 @HiltViewModel
@@ -124,7 +125,8 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isTesting = false,
                 connectionStatus = result,
-                isLoadingModels = false
+                isLoadingModels = false,
+                transientError = (result as? ConnectionResult.Error)?.message
             )
 
             // Auto-load models if connection successful
@@ -132,6 +134,10 @@ class SettingsViewModel @Inject constructor(
                 loadModels()
             }
         }
+    }
+
+    fun dismissTransientError() {
+        _uiState.value = _uiState.value.copy(transientError = null)
     }
 
     private suspend fun loadModels() {
@@ -154,27 +160,46 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    private suspend fun saveSettingsInternal() {
+        preferencesManager.saveServerUrl(_uiState.value.serverUrl)
+        preferencesManager.saveDefaultModel(_uiState.value.defaultModel)
+        preferencesManager.saveSystemPrompt(_uiState.value.systemPrompt)
+        preferencesManager.saveTemperature(_uiState.value.temperature)
+        preferencesManager.saveTheme(_uiState.value.selectedTheme)
+    }
+
     fun saveSettings() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true)
-
             try {
-                preferencesManager.saveServerUrl(_uiState.value.serverUrl)
-                preferencesManager.saveDefaultModel(_uiState.value.defaultModel)
-                preferencesManager.saveSystemPrompt(_uiState.value.systemPrompt)
-                preferencesManager.saveTemperature(_uiState.value.temperature)
-                preferencesManager.saveTheme(_uiState.value.selectedTheme)
-
+                saveSettingsInternal()
                 _uiState.value = _uiState.value.copy(
-                    isSaving = false,
-                    connectionStatus = null
+                    isSaving = false
                 )
-
-                // Test connection and load models
-                testConnectionAndLoadModels()
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false)
             }
+        }
+    }
+
+    /**
+     * Save settings, then test connection and load models.
+     * Used when the user taps "Test & Load Models".
+     */
+    fun saveAndTestConnectionAndLoadModels() {
+        viewModelScope.launch {
+            // Save first
+            _uiState.value = _uiState.value.copy(isSaving = true)
+            try {
+                saveSettingsInternal()
+            } catch (_: Exception) {
+                // ignore here; testConnection will show failure if needed
+            } finally {
+                _uiState.value = _uiState.value.copy(isSaving = false)
+            }
+
+            // Then test + load models
+            testConnectionAndLoadModels()
         }
     }
 }

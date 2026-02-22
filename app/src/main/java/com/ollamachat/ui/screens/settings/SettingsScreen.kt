@@ -84,6 +84,13 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Transient error modal/banner for connection test failures
+            uiState.transientError?.let { errorMessage ->
+                ErrorModal(
+                    message = errorMessage,
+                    onDismiss = { viewModel.dismissTransientError() }
+                )
+            }
             // Server Section
             SectionCard(title = "Server") {
                 OutlinedTextField(
@@ -111,8 +118,8 @@ fun SettingsScreen(
                     ConnectionStatusBadge(status = uiState.connectionStatus)
 
                     Button(
-                        onClick = { viewModel.testConnectionAndLoadModels() },
-                        enabled = !uiState.isTesting && !uiState.isLoadingModels
+                        onClick = { viewModel.saveAndTestConnectionAndLoadModels() },
+                        enabled = !uiState.isTesting && !uiState.isLoadingModels && !uiState.isSaving
                     ) {
                         if (uiState.isTesting) {
                             CircularProgressIndicator(

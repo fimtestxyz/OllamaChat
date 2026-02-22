@@ -19,6 +19,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -54,20 +55,40 @@ object AppModule {
         okHttpClient: OkHttpClient,
         preferencesManager: PreferencesManager
     ): OllamaApi {
-        // Get server URL from preferences
-        val serverUrl = runBlocking {
-            preferencesManager.getServerUrl().let { url ->
-                if (url.isNotEmpty() && !url.endsWith("/")) {
-                    "$url/"
-                } else {
-                    url.ifEmpty { "http://192.168.1.100:11434/" }
+        // Interceptor that rewrites host/port based on the latest saved server URL
+        val dynamicBaseUrlInterceptor = okhttp3.Interceptor { chain ->
+            val original = chain.request()
+
+            val serverUrl = runBlocking {
+                preferencesManager.getServerUrl().let { url ->
+                    val withScheme = if (url.startsWith("http://") || url.startsWith("https://")) url else "http://$url"
+                    if (withScheme.isNotEmpty() && !withScheme.endsWith("/")) {
+                        "$withScheme/"
+                    } else {
+                        withScheme.ifEmpty { "http://127.0.0.1:11434/" }
+                    }
                 }
             }
+
+            val base = serverUrl.toHttpUrl()
+            val newUrl = original.url.newBuilder()
+                .scheme(base.scheme)
+                .host(base.host)
+                .port(base.port)
+                .build()
+
+            val newRequest = original.newBuilder().url(newUrl).build()
+            chain.proceed(newRequest)
         }
 
+        val clientWithDynamicBase = okHttpClient.newBuilder()
+            .addInterceptor(dynamicBaseUrlInterceptor)
+            .build()
+
+        // Base URL here is a placeholder; actual host/port come from the interceptor
         return Retrofit.Builder()
-            .baseUrl(serverUrl)
-            .client(okHttpClient)
+            .baseUrl("http://127.0.0.1:11434/")
+            .client(clientWithDynamicBase)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(OllamaApi::class.java)

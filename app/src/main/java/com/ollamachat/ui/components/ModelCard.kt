@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ fun ModelCard(
     model: OllamaModel,
     onPull: () -> Unit,
     onDelete: () -> Unit,
+    isDeleting: Boolean,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -89,6 +91,20 @@ fun ModelCard(
                             modifier = Modifier.width(120.dp),
                         )
                     }
+                } else if (isDeleting) {
+                    Column(
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = "Deleting...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier.width(120.dp),
+                        )
+                    }
                 } else {
                     OutlinedButton(
                         onClick = onDelete,
@@ -112,6 +128,7 @@ fun PullableModelCard(
     name: String,
     isInstalled: Boolean,
     onPull: () -> Unit,
+    isPulling: Boolean,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -141,16 +158,31 @@ fun PullableModelCard(
                 )
             }
 
-            Button(
-                onClick = onPull,
-                enabled = !isInstalled
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Download,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (isInstalled) "Installed" else "Pull")
+            if (isPulling) {
+                Button(
+                    onClick = {},
+                    enabled = false
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .height(16.dp)
+                            .padding(end = 8.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text("Pulling…")
+                }
+            } else {
+                Button(
+                    onClick = onPull,
+                    enabled = !isInstalled
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isInstalled) "Installed" else "Pull")
+                }
             }
         }
     }

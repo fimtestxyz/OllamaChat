@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +98,43 @@ fun ModelsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Custom model pull section
+                        item {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Pull model by name",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = uiState.customModelName,
+                                    onValueChange = { viewModel.onCustomModelNameChange(it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("e.g. qwen3:latest, glm-4.6:cloud") },
+                                    singleLine = true
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val isPullingThis = uiState.isPulling == uiState.customModelName.trim()
+                                Button(
+                                    onClick = { viewModel.pullCustomModel() },
+                                    enabled = uiState.customModelName.isNotBlank() && uiState.isPulling == null
+                                ) {
+                                    if (isPullingThis) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .height(16.dp)
+                                                .padding(end = 8.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text("Pulling…")
+                                    } else {
+                                        Text("Pull Model")
+                                    }
+                                }
+                            }
+                        }
                         // Connection status
                         item {
                             ConnectionStatusCard(
@@ -117,7 +156,8 @@ fun ModelsScreen(
                                 ModelCard(
                                     model = model,
                                     onPull = { viewModel.pullModel(model.name) },
-                                    onDelete = { viewModel.deleteModel(model.name) }
+                                    onDelete = { viewModel.deleteModel(model.name) },
+                                    isDeleting = uiState.deletingModelName == model.name
                                 )
                             }
                         }
@@ -142,10 +182,12 @@ fun ModelsScreen(
                             key = { it }
                         ) { modelName ->
                             val isInstalled = uiState.installedModels.any { it.name == modelName }
+                            val isPulling = uiState.isPulling == modelName
                             PullableModelCard(
                                 name = modelName,
                                 isInstalled = isInstalled,
-                                onPull = { viewModel.pullModel(modelName) }
+                                onPull = { viewModel.pullModel(modelName) },
+                                isPulling = isPulling
                             )
                         }
                     }

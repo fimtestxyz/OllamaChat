@@ -58,13 +58,20 @@ class ChatRepositoryImpl @Inject constructor(
             val requestBody = ChatRequest(
                 model = model,
                 messages = messages.map { msg ->
+                    val role = when (msg.role) {
+                        MessageRole.USER -> "user"
+                        MessageRole.ASSISTANT -> "assistant"
+                        MessageRole.SYSTEM -> "system"
+                    }
+                    // For vision models, include base64 images.
+                    val images = if ((model.startsWith("qwen2-vl") || model.startsWith("qwen3-vl"))
+                        && msg.images.isNotEmpty()
+                    ) msg.images else null
+
                     MessageRequest(
-                        role = when (msg.role) {
-                            MessageRole.USER -> "user"
-                            MessageRole.ASSISTANT -> "assistant"
-                            MessageRole.SYSTEM -> "system"
-                        },
-                        content = msg.content
+                        role = role,
+                        content = msg.content,
+                        images = images
                     )
                 },
                 stream = true,

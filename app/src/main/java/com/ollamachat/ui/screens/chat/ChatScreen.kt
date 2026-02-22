@@ -43,6 +43,7 @@ fun ChatScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     // Scroll to bottom when new messages arrive
     LaunchedEffect(uiState.messages.size) {
@@ -50,6 +51,10 @@ fun ChatScreen(
             listState.animateScrollToItem(uiState.messages.size - 1)
         }
     }
+
+    // Helper: does current model support vision?
+    val supportsVision = uiState.session?.modelName?.startsWith("qwen2-vl") == true
+            || uiState.session?.modelName?.startsWith("qwen3-vl") == true
 
     Scaffold(
         topBar = {
@@ -84,11 +89,29 @@ fun ChatScreen(
             )
         },
         bottomBar = {
+            val imagePicker = if (supportsVision) {
+                rememberImagePicker { uri ->
+                    // Load bytes and encode to base64 for Ollama, keep URI for thumbnail
+                    val label = uri.lastPathSegment ?: "image"
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes != null) {
+                        val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                        viewModel.attachImage(uri.toString(), label, base64)
+                    }
+                }
+            } else null
+
             MessageInput(
                 value = uiState.inputText,
                 onValueChange = viewModel::onInputChange,
                 onSend = viewModel::sendMessage,
-                isLoading = uiState.isSending
+                onAttachClick = {
+                    if (supportsVision) {
+                        imagePicker?.invoke()
+                    }
+                },
+                isLoading = uiState.isSending,
+                attachedHint = uiState.attachedImageLabel?.let { "Image attached: $it" }
             )
         }
     ) { paddingValues ->

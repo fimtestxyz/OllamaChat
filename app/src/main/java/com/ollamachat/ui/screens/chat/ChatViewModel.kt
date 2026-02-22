@@ -23,6 +23,9 @@ data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val inputText: String = "",
     val isSending: Boolean = false,
+    val attachedImageLabel: String? = null,
+    val attachedImageUri: String? = null,
+    val attachedImageBase64: String? = null,
     val error: String? = null
 )
 
@@ -71,28 +74,37 @@ class ChatViewModel @Inject constructor(
 
     fun sendMessage() {
         val currentState = _uiState.value
-        val messageText = currentState.inputText.trim()
+        val rawText = currentState.inputText.trim()
 
-        if (messageText.isEmpty() || currentState.isSending) return
+        if (rawText.isEmpty() || currentState.isSending) return
 
         val session = currentState.session ?: return
 
-        // Add user message
+        // Build message with optional image
+        val images = currentState.attachedImageBase64?.let { listOf(it) } ?: emptyList()
+        val messageText = rawText
+
+        // Add user message to UI history (including local URI for thumbnail)
         val userMessage = Message(
             role = MessageRole.USER,
-            content = messageText
+            content = messageText,
+            images = images,
+            imageUris = currentState.attachedImageUri?.let { listOf(it) } ?: emptyList()
         )
 
         _uiState.value = currentState.copy(
             inputText = "",
             isSending = true,
+            attachedImageLabel = null,
+            attachedImageUri = null,
+            attachedImageBase64 = null,
             messages = currentState.messages + userMessage
         )
 
         streamingJob = viewModelScope.launch {
             try {
                 // Send message and collect streaming response
-                sendMessageUseCase(session, messageText).collect { result ->
+                sendMessageUseCase(session, messageText, images).collect { result ->
                     result.fold(
                         onSuccess = { response ->
                             // Add assistant message
@@ -140,6 +152,15 @@ class ChatViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    fun attachImage(uri: String, label: String, base64: String) {
+        val current = _uiState.value
+        _uiState.value = current.copy(
+            attachedImageLabel = label,
+            attachedImageUri = uri,
+            attachedImageBase64 = base64
+        )
     }
 
     override fun onCleared() {

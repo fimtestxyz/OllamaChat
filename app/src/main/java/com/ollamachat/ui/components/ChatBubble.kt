@@ -1,6 +1,7 @@
 package com.ollamachat.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import coil.compose.rememberAsyncImagePainter
+import android.net.Uri
 import com.ollamachat.domain.model.Message
 import com.ollamachat.domain.model.MessageRole
 import java.text.SimpleDateFormat
@@ -63,6 +67,20 @@ fun ChatBubble(
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Image thumbnails (if any)
+                message.imageUris.forEach { uriString ->
+                    val uri = Uri.parse(uriString)
+                    Image(
+                        painter = rememberAsyncImagePainter(uri),
+                        contentDescription = "Attached image",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
                 parts.forEach { part ->
                     when (part) {
                         is MessagePart.Text -> {

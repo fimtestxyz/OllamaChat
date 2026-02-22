@@ -3,9 +3,9 @@ package com.ollamachat.data.remote
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.HTTP
 
 /**
  * Retrofit interface for Ollama REST API
@@ -28,9 +28,10 @@ interface OllamaApi {
 
     /**
      * Delete a model
-     * POST /api/delete
+     * DELETE /api/delete
+     * Body: { "model": "name" }
      */
-    @POST("api/delete")
+    @HTTP(method = "DELETE", path = "api/delete", hasBody = true)
     suspend fun deleteModel(@Body request: DeleteRequest): Response<ResponseBody>
 
     /**
