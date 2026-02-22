@@ -84,6 +84,9 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (uiState.showSettingsSaved) {
+                SettingsSavedBanner(onDismiss = { viewModel.dismissSettingsSaved() })
+            }
             // Transient error modal/banner for connection test failures
             uiState.transientError?.let { errorMessage ->
                 ErrorModal(
@@ -340,6 +343,72 @@ fun SettingsScreen(
 
             // System Prompt Section
             SectionCard(title = "System Prompt") {
+                if (uiState.systemProfiles.isNotEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = uiState.systemProfiles.find { it.id == uiState.selectedProfileId }?.name
+                                ?: "Custom / None",
+                            onValueChange = {},
+                            label = { Text("Profile") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.toggleProfileDropdown() },
+                            readOnly = true,
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = "Choose system prompt profile"
+                                )
+                            },
+                            enabled = false,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                                disabledBorderColor = MaterialTheme.colorScheme.outline,
+                                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clickable { viewModel.toggleProfileDropdown() }
+                        )
+
+                        DropdownMenu(
+                            expanded = uiState.showProfileDropdown,
+                            onDismissRequest = { viewModel.dismissProfileDropdown() },
+                            modifier = Modifier
+                                .fillMaxWidth(0.9f)
+                                .background(MaterialTheme.colorScheme.surface)
+                        ) {
+                            uiState.systemProfiles.forEach { profile ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = profile.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (profile.id == uiState.selectedProfileId)
+                                                    FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                            Text(
+                                                text = profile.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = { viewModel.selectSystemProfile(profile.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
                 OutlinedTextField(
                     value = uiState.systemPrompt,
                     onValueChange = viewModel::onSystemPromptChange,

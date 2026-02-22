@@ -29,7 +29,13 @@ data class SettingsUiState(
     val showModelDropdown: Boolean = false,
     val selectedTheme: AppTheme = AppTheme.LIGHT,
     val showThemeDropdown: Boolean = false,
-    val transientError: String? = null
+    val transientError: String? = null,
+    // New flags / data (not yet used by UI, but ready)
+    val showSettingsSaved: Boolean = false,
+    val autoSetDefaultModelFromTest: Boolean = false,
+    val systemProfiles: List<SystemPromptProfile> = emptyList(),
+    val selectedProfileId: String? = null,
+    val showProfileDropdown: Boolean = false
 )
 
 @HiltViewModel
@@ -62,7 +68,8 @@ class SettingsViewModel @Inject constructor(
                 systemPrompt = systemPrompt,
                 temperature = temperature,
                 availableModels = availableModels,
-                selectedTheme = theme
+                selectedTheme = theme,
+                systemProfiles = PreloadedSystemProfiles
             )
         }
     }
@@ -129,7 +136,6 @@ class SettingsViewModel @Inject constructor(
                 transientError = (result as? ConnectionResult.Error)?.message
             )
 
-            // Auto-load models if connection successful
             if (result is ConnectionResult.Success) {
                 loadModels()
             }
@@ -145,9 +151,19 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoadingModels = true)
             val models = getInstalledModelsUseCase()
             val modelNames = models.map { it.name }
+
+            var newDefault = _uiState.value.defaultModel
+            if (_uiState.value.autoSetDefaultModelFromTest && modelNames.isNotEmpty()) {
+                newDefault = modelNames.first()
+                saveDefaultModelOnly(newDefault)
+            }
+
             _uiState.value = _uiState.value.copy(
                 availableModels = modelNames,
-                isLoadingModels = false
+                defaultModel = newDefault,
+                isLoadingModels = false,
+                autoSetDefaultModelFromTest = false,
+                showSettingsSaved = true
             )
         } catch (e: Exception) {
             _uiState.value = _uiState.value.copy(isLoadingModels = false)
@@ -168,18 +184,27 @@ class SettingsViewModel @Inject constructor(
         preferencesManager.saveTheme(_uiState.value.selectedTheme)
     }
 
+    private suspend fun saveDefaultModelOnly(model: String) {
+        preferencesManager.saveDefaultModel(model)
+    }
+
     fun saveSettings() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true)
             try {
                 saveSettingsInternal()
                 _uiState.value = _uiState.value.copy(
-                    isSaving = false
+                    isSaving = false,
+                    showSettingsSaved = true
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false)
             }
         }
+    }
+
+    fun dismissSettingsSaved() {
+        _uiState.value = _uiState.value.copy(showSettingsSaved = false)
     }
 
     /**
@@ -188,7 +213,6 @@ class SettingsViewModel @Inject constructor(
      */
     fun saveAndTestConnectionAndLoadModels() {
         viewModelScope.launch {
-            // Save first
             _uiState.value = _uiState.value.copy(isSaving = true)
             try {
                 saveSettingsInternal()
@@ -198,8 +222,28 @@ class SettingsViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(isSaving = false)
             }
 
-            // Then test + load models
+            _uiState.value = _uiState.value.copy(autoSetDefaultModelFromTest = true)
             testConnectionAndLoadModels()
         }
+    }
+
+    // Profile dropdown handlers (UI not yet wired)
+    fun toggleProfileDropdown() {
+        _uiState.value = _uiState.value.copy(
+            showProfileDropdown = !_uiState.value.showProfileDropdown
+        )
+    }
+
+    fun dismissProfileDropdown() {
+        _uiState.value = _uiState.value.copy(showProfileDropdown = false)
+    }
+
+    fun selectSystemProfile(id: String) {
+        val profile = _uiState.value.systemProfiles.find { it.id == id } ?: return
+        _uiState.value = _uiState.value.copy(
+            selectedProfileId = id,
+            showProfileDropdown = false,
+            systemPrompt = profile.instruction
+        )
     }
 }
