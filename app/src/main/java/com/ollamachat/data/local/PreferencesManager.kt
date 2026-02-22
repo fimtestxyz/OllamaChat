@@ -1,0 +1,129 @@
+package com.ollamachat.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.google.gson.Gson
+import com.ollamachat.ui.theme.AppTheme
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ollamachat")
+
+/**
+ * Manager for app preferences using DataStore
+ */
+@Singleton
+class PreferencesManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val gson: Gson
+) {
+    companion object {
+        private val KEY_SERVER_URL = stringPreferencesKey("server_url")
+        private val KEY_DEFAULT_MODEL = stringPreferencesKey("default_model")
+        private val KEY_SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
+        private val KEY_TEMPERATURE = floatPreferencesKey("temperature")
+        private val KEY_THEME = stringPreferencesKey("theme")
+
+        private const val DEFAULT_SERVER_URL = "http://localhost:11434"
+        private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
+        private const val DEFAULT_TEMPERATURE = 0.7f
+        private const val DEFAULT_THEME = "LIGHT"
+    }
+
+    private val _themeFlow = MutableStateFlow(AppTheme.LIGHT)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    init {
+        scope.launch {
+            theme.collect { theme ->
+                _themeFlow.value = theme
+            }
+        }
+    }
+
+    val serverUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SERVER_URL] ?: DEFAULT_SERVER_URL
+    }
+
+    val defaultModel: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_DEFAULT_MODEL] ?: DEFAULT_MODEL_VALUE
+    }
+
+    val systemPrompt: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SYSTEM_PROMPT] ?: "You are a helpful AI assistant."
+    }
+
+    val temperature: Flow<Float> = context.dataStore.data.map { prefs ->
+        prefs[KEY_TEMPERATURE] ?: DEFAULT_TEMPERATURE
+    }
+
+    val theme: Flow<AppTheme> = context.dataStore.data.map { prefs ->
+        val themeString = prefs[KEY_THEME] ?: DEFAULT_THEME
+        when (themeString) {
+            "LIGHT" -> AppTheme.LIGHT
+            "DARK" -> AppTheme.DARK
+            "TOKYO_NIGHT" -> AppTheme.TOKYO_NIGHT
+            else -> AppTheme.LIGHT
+        }
+    }
+
+    // Expose theme as StateFlow for real-time updates
+    val themeStateFlow: Flow<AppTheme>
+        get() = _themeFlow
+
+    suspend fun saveServerUrl(url: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SERVER_URL] = url
+        }
+    }
+
+    suspend fun saveDefaultModel(model: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DEFAULT_MODEL] = model
+        }
+    }
+
+    suspend fun saveSystemPrompt(prompt: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SYSTEM_PROMPT] = prompt
+        }
+    }
+
+    suspend fun saveTemperature(temp: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TEMPERATURE] = temp
+        }
+    }
+
+    suspend fun saveTheme(theme: AppTheme) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_THEME] = theme.name
+        }
+    }
+
+    suspend fun getServerUrl(): String {
+        return serverUrl.first()
+    }
+
+    suspend fun getDefaultModel(): String {
+        return defaultModel.first()
+    }
+
+    suspend fun getTheme(): AppTheme {
+        return theme.first()
+    }
+}

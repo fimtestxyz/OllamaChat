@@ -1,0 +1,51 @@
+# --- Gradle ---
+.gradle/
+build/
+
+# --- Local Configuration (DO NOT SHARE) ---
+# Contains your SDK path, which is different for every developer
+local.properties
+
+# --- Android Studio / IntelliJ ---
+.idea/
+*.iml
+*.iws
+*.ipr
+# Specifically ignore the workspace and personal tasks
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/assetWizardSettings.xml
+.idea/dictionaries
+.idea/libraries/
+
+# --- Built application files ---
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# --- Android Studio Generated ---
+captures/
+.externalNativeBuild/
+.cxx/
+output-metadata.json
+
+# --- Kotlin ---
+.kotlin/
+kotlin-js-store/
+
+# --- Signing files (IMPORTANT: SECRECY) ---
+*.jks
+*.keystore
+
+# --- Google Services (APIs / Firebase) ---
+# Only ignore if this is a public/open-source project. 
+# In private teams, this is often committed.
+# google-services.json
+
+# --- OS Specific ---
+.DS_Store
+Thumbs.db
+
+# --- Log files ---
+*.log
