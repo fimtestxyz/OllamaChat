@@ -134,7 +134,10 @@ class ChatDatabase @Inject constructor(
                 else -> MessageRole.USER
             },
             content = content ?: "",
-            timestamp = timestamp ?: 0
+            images = images,
+            imageUris = imageUris,
+            timestamp = timestamp ?: 0,
+            responseLatencyMs = responseLatencyMs
         )
     }
 
@@ -159,7 +162,10 @@ class ChatDatabase @Inject constructor(
                 MessageRole.SYSTEM -> "system"
             },
             content = content,
-            timestamp = timestamp
+            images = images,
+            imageUris = imageUris,
+            timestamp = timestamp,
+            responseLatencyMs = responseLatencyMs
         )
     }
 }

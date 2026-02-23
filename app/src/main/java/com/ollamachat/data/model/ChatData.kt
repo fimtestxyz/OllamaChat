@@ -7,6 +7,7 @@ data class MessageData(
     val content: String,
     val images: List<String> = emptyList(),
     val imageUris: List<String> = emptyList(),
-    val timestamp: Long
+    val timestamp: Long,
+    val responseLatencyMs: Long? = null
 )
 data class ChatDatabaseData(@SerializedName("sessions") val sessions: List<ChatSessionData>, @SerializedName("currentSessionId") val currentSessionId: String?)

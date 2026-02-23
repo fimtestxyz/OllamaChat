@@ -143,15 +143,18 @@ class ChatViewModel @Inject constructor(
         )
 
         streamingJob = viewModelScope.launch {
+            val responseStartTime = System.currentTimeMillis()
             try {
                 // Send message and collect streaming response
                 sendMessageUseCase(session, messageText, images).collect { result ->
                     result.fold(
                         onSuccess = { response ->
+                            val latency = System.currentTimeMillis() - responseStartTime
                             // Add assistant message
                             val assistantMessage = Message(
                                 role = MessageRole.ASSISTANT,
-                                content = response
+                                content = response,
+                                responseLatencyMs = latency
                             )
 
                             val updatedMessages = _uiState.value.messages + assistantMessage

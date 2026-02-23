@@ -145,6 +145,15 @@ fun ChatScreen(
                                 )
                             }
                         }
+                        uiState.session?.id?.let { id ->
+                            Text(
+                                text = "ID: ${id.take(8)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 navigationIcon = {

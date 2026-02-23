@@ -8,6 +8,7 @@ data class Message(
     val images: List<String> = emptyList(),
     // Local URIs for thumbnails in the UI
     val imageUris: List<String> = emptyList(),
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val responseLatencyMs: Long? = null
 )
 enum class MessageRole { USER, ASSISTANT, SYSTEM }
