@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -64,6 +65,9 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val sheetState = rememberModalBottomSheetState()
+    var modelMenuExpanded by remember { mutableStateOf(false) }
+    val currentModelName = uiState.session?.modelName
+    val currentModelLabel = currentModelName?.substringBefore(":")
 
     // Scroll to bottom when new messages arrive
     LaunchedEffect(uiState.messages.size) {
@@ -89,12 +93,47 @@ fun ChatScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (uiState.session?.modelName != null) {
-                                Text(
-                                    text = uiState.session!!.modelName.substringBefore(":"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            if (currentModelName != null) {
+                                Box {
+                                    Row(
+                                        modifier = Modifier.clickable {
+                                            if (uiState.availableModels.isNotEmpty()) {
+                                                modelMenuExpanded = true
+                                            }
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = currentModelLabel ?: currentModelName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = "Change model",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = modelMenuExpanded && uiState.availableModels.isNotEmpty(),
+                                        onDismissRequest = { modelMenuExpanded = false }
+                                    ) {
+                                        uiState.availableModels.forEach { model ->
+                                            DropdownMenuItem(
+                                                text = { Text(model) },
+                                                trailingIcon = {
+                                                    if (model == currentModelName) {
+                                                        Icon(Icons.Default.Check, contentDescription = null)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    viewModel.changeModel(model)
+                                                    modelMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (uiState.selectedProfile != null) {
                                 Text(

@@ -1,8 +1,8 @@
 package com.ollamachat.ui.screens.autopilot
 
-import androidx.compose.animation.core.copy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ollamachat.autopilot.AutoPilotPromptTemplates
 import com.ollamachat.data.local.PreferencesManager
 import com.ollamachat.domain.model.ChatSession
 import com.ollamachat.domain.model.Message
@@ -20,6 +20,7 @@ import javax.inject.Inject
 data class AutoPilotTurn(
     val question: String,
     val answer: String,
+    val followUpQuestion: String,
     val startedAtMs: Long,
     val finishedAtMs: Long
 ) {
@@ -42,6 +43,9 @@ data class AutoPilotUiState(
     val currentSessionId: String? = null,
 
     // Settings
+    val initialPromptTemplate: String = AutoPilotPromptTemplates.DEFAULT.initialPrompt,
+    val nextPromptTemplate: String = AutoPilotPromptTemplates.DEFAULT.nextPrompt,
+    val isPromptEditorExpanded: Boolean = false,
     val maxSteps: Int = 12
 )
 
@@ -75,6 +79,18 @@ class AutoPilotViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(sessions = autoSessions)
             }
         }
+
+        viewModelScope.launch {
+            preferencesManager.autopilotInitialPrompt.collect { prompt ->
+                _uiState.value = _uiState.value.copy(initialPromptTemplate = prompt)
+            }
+        }
+
+        viewModelScope.launch {
+            preferencesManager.autopilotNextPrompt.collect { prompt ->
+                _uiState.value = _uiState.value.copy(nextPromptTemplate = prompt)
+            }
+        }
     }
 
     fun onTopicChange(topic: String) {
@@ -103,6 +119,36 @@ class AutoPilotViewModel @Inject constructor(
 
     fun onSessionSearchQueryChange(query: String) {
         _uiState.value = _uiState.value.copy(sessionSearchQuery = query)
+    }
+
+    fun togglePromptEditor() {
+        _uiState.value = _uiState.value.copy(
+            isPromptEditorExpanded = !_uiState.value.isPromptEditorExpanded
+        )
+    }
+
+    fun onInitialPromptTemplateChange(text: String) {
+        _uiState.value = _uiState.value.copy(initialPromptTemplate = text)
+        viewModelScope.launch {
+            preferencesManager.saveAutopilotInitialPrompt(text)
+        }
+    }
+
+    fun onNextPromptTemplateChange(text: String) {
+        _uiState.value = _uiState.value.copy(nextPromptTemplate = text)
+        viewModelScope.launch {
+            preferencesManager.saveAutopilotNextPrompt(text)
+        }
+    }
+
+    fun restorePromptTemplates() {
+        _uiState.value = _uiState.value.copy(
+            initialPromptTemplate = AutoPilotPromptTemplates.DEFAULT.initialPrompt,
+            nextPromptTemplate = AutoPilotPromptTemplates.DEFAULT.nextPrompt
+        )
+        viewModelScope.launch {
+            preferencesManager.resetAutopilotPrompts()
+        }
     }
 
     fun start() {
@@ -165,24 +211,42 @@ class AutoPilotViewModel @Inject constructor(
         var step = _uiState.value.currentStep
         var lastAnswer: String? = _uiState.value.turns.lastOrNull()?.answer
         val maxSteps = _uiState.value.maxSteps
+        val initialTopic = _uiState.value.topic
+
+        var nextQuestion = if (step == 0) {
+            buildInitialQuestion(initialTopic, _uiState.value.initialPromptTemplate)
+        } else {
+            val lastTurn = _uiState.value.turns.last()
+            lastTurn.followUpQuestion.ifBlank {
+                buildNextQuestion(
+                    topic = initialTopic,
+                    lastAnswer = lastAnswer ?: "",
+                    template = _uiState.value.nextPromptTemplate
+                )
+            }
+        }
 
         while (_uiState.value.isRunning && step < maxSteps) {
             val state = _uiState.value
             val sessionId = state.currentSessionId ?: break
 
-            val nextQuestion = if (step == 0) {
-                buildInitialQuestion(state.topic)
-            } else {
-                buildNextQuestion(topic = state.topic, lastAnswer = lastAnswer!!)
-            }
-
             val startedAt = System.currentTimeMillis()
-            val answer = askModel(nextQuestion)
+            val modelResponse = askModel(nextQuestion)
             val finishedAt = System.currentTimeMillis()
+
+            val parsed = parseModelResponse(modelResponse)
+            val followUpQuestion = parsed.followUpQuestion.ifBlank {
+                buildNextQuestion(
+                    topic = state.topic,
+                    lastAnswer = parsed.answer,
+                    template = state.nextPromptTemplate
+                )
+            }
 
             val currentTurns = state.turns + AutoPilotTurn(
                 question = nextQuestion,
-                answer = answer,
+                answer = parsed.answer,
+                followUpQuestion = followUpQuestion,
                 startedAtMs = startedAt,
                 finishedAtMs = finishedAt
             )
@@ -195,44 +259,52 @@ class AutoPilotViewModel @Inject constructor(
             appendTurnToSession(
                 sessionId = sessionId,
                 question = nextQuestion,
-                answer = answer
+                answer = modelResponse
             )
 
-            lastAnswer = answer
+            nextQuestion = followUpQuestion
+            lastAnswer = parsed.answer
             step += 1
         }
 
         _uiState.value = _uiState.value.copy(isRunning = false)
     }
 
-    private fun buildInitialQuestion(topic: String): String {
-        return """
-            You are an expert research assistant.
-            The user topic is: "$topic".
-
-            Start by asking the single most useful clarifying question or proposing a
-            high-level plan of attack in 1–2 paragraphs.
-            Keep it focused and concrete.
-        """.trimIndent()
+    private fun buildInitialQuestion(topic: String, template: String): String {
+        val prompt = template.ifBlank { AutoPilotPromptTemplates.DEFAULT.initialPrompt }
+        return prompt.replace("{topic}", topic)
     }
 
-    private fun buildNextQuestion(topic: String, lastAnswer: String): String {
-        return """
-            You are an expert research assistant in an AUTO-PILOT loop.
+    private fun buildNextQuestion(topic: String, lastAnswer: String, template: String): String {
+        val prompt = template.ifBlank { AutoPilotPromptTemplates.DEFAULT.nextPrompt }
+        return prompt
+            .replace("{topic}", topic)
+            .replace("{lastAnswer}", lastAnswer)
+    }
 
-            Topic: "$topic"
+    private data class ParsedModelResponse(
+        val answer: String,
+        val followUpQuestion: String
+    )
 
-            Previous answer from the model:
-            ---
-            $lastAnswer
-            ---
-
-            Step into a meta role: reflect on the previous answer and determine
-            the single most high-leverage next question to ask, to push the thinking
-            forward intelligently.
-
-            Return ONLY that question, nothing else.
-        """.trimIndent()
+    private fun parseModelResponse(raw: String): ParsedModelResponse {
+        val answerLabel = "Answer:"
+        val followUpLabel = "Follow-up question:"
+        val answerStart = raw.indexOf(answerLabel)
+        val followUpStart = raw.indexOf(followUpLabel)
+        val answer = when {
+            answerStart >= 0 -> {
+                val start = answerStart + answerLabel.length
+                val end = if (followUpStart >= 0) followUpStart else raw.length
+                raw.substring(start, end).trim()
+            }
+            followUpStart >= 0 -> raw.substring(0, followUpStart).trim()
+            else -> raw.trim()
+        }
+        val followUp = if (followUpStart >= 0) {
+            raw.substring(followUpStart + followUpLabel.length).trim()
+        } else ""
+        return ParsedModelResponse(answer, followUp)
     }
 
     private suspend fun askModel(prompt: String): String {
@@ -299,10 +371,12 @@ class AutoPilotViewModel @Inject constructor(
                 val a = msgs[i + 1].content
                 val tsStart = msgs[i].timestamp
                 val tsEnd = msgs[i + 1].timestamp
+                val parsed = parseModelResponse(a)
                 turns.add(
                     AutoPilotTurn(
                         question = q,
-                        answer = a,
+                        answer = parsed.answer,
+                        followUpQuestion = parsed.followUpQuestion,
                         startedAtMs = tsStart,
                         finishedAtMs = tsEnd
                     )
@@ -316,9 +390,3 @@ class AutoPilotViewModel @Inject constructor(
     }
 
 }
-
-
-
-
-
-

@@ -293,6 +293,58 @@ fun AutoPilotScreen(
                                     .padding(top = 4.dp)
                             )
                         }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Prompt templates",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            TextButton(onClick = viewModel::togglePromptEditor) {
+                                Text(if (uiState.isPromptEditorExpanded) "Hide" else "Edit")
+                            }
+                        }
+
+                        AnimatedVisibility(visible = uiState.isPromptEditorExpanded) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Placeholders: {topic} inserts the current topic; {lastAnswer} inserts the previous answer.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                OutlinedTextField(
+                                    value = uiState.initialPromptTemplate,
+                                    onValueChange = viewModel::onInitialPromptTemplateChange,
+                                    label = { Text("Initial question template") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 4,
+                                    maxLines = 8
+                                )
+
+                                OutlinedTextField(
+                                    value = uiState.nextPromptTemplate,
+                                    onValueChange = viewModel::onNextPromptTemplateChange,
+                                    label = { Text("Next question template") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 4,
+                                    maxLines = 10
+                                )
+
+                                OutlinedButton(
+                                    onClick = viewModel::restorePromptTemplates,
+                                    modifier = Modifier.align(Alignment.End)
+                                ) {
+                                    Text("Restore defaults")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -375,6 +427,21 @@ fun AutoPilotTurnItem(
                 modifier = Modifier.widthIn(max = 320.dp)
             )
 
+            if (turn.followUpQuestion.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Next question",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = turn.followUpQuestion,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(max = 320.dp)
+                )
+            }
+
             if (expandedState.value) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -388,6 +455,20 @@ fun AutoPilotTurnItem(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.widthIn(max = 320.dp)
                 )
+                if (turn.followUpQuestion.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Follow-up question",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = turn.followUpQuestion,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.widthIn(max = 320.dp)
+                    )
+                }
             } else {
                 Spacer(Modifier.height(4.dp))
                 Text(

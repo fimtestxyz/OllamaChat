@@ -8,6 +8,7 @@ import com.ollamachat.domain.usecase.DeleteModelUseCase
 import com.ollamachat.domain.usecase.GetChatSessionUseCase
 import com.ollamachat.domain.usecase.GetChatSessionsUseCase
 import com.ollamachat.domain.usecase.GetInstalledModelsUseCase
+import com.ollamachat.domain.usecase.GetAvailableModelsUseCase
 import com.ollamachat.domain.usecase.PullModelUseCase
 import com.ollamachat.domain.usecase.SendMessageUseCase
 import com.ollamachat.domain.usecase.TestConnectionUseCase
@@ -56,6 +57,12 @@ object ViewModelModule {
     fun provideGetInstalledModelsUseCase(
         modelRepository: ModelRepository
     ): GetInstalledModelsUseCase = GetInstalledModelsUseCase(modelRepository)
+
+    @Provides
+    @ViewModelScoped
+    fun provideGetAvailableModelsUseCase(
+        modelRepository: ModelRepository
+    ): GetAvailableModelsUseCase = GetAvailableModelsUseCase(modelRepository)
 
     @Provides
     @ViewModelScoped

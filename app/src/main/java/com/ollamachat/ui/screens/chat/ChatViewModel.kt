@@ -7,6 +7,7 @@ import com.ollamachat.domain.model.ChatSession
 import com.ollamachat.domain.model.Message
 import com.ollamachat.domain.model.MessageRole
 import com.ollamachat.domain.repository.ChatRepository
+import com.ollamachat.domain.usecase.GetAvailableModelsUseCase
 import com.ollamachat.domain.usecase.GetChatSessionUseCase
 import com.ollamachat.domain.usecase.SendMessageUseCase
 import com.ollamachat.ui.screens.settings.PreloadedSystemProfiles
@@ -35,13 +36,15 @@ data class ChatUiState(
     val currentSystemPrompt: String = "",
     val selectedProfile: SystemPromptProfile? = null,
     val availableProfiles: List<SystemPromptProfile> = emptyList(),
-    val showProfileSelector: Boolean = false
+    val showProfileSelector: Boolean = false,
+    val availableModels: List<String> = emptyList()
 )
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val getChatSessionUseCase: GetChatSessionUseCase,
+    private val getAvailableModelsUseCase: GetAvailableModelsUseCase,
     private val sendMessageUseCase: SendMessageUseCase,
     private val chatRepository: ChatRepository,
     private val preferencesManager: PreferencesManager
@@ -63,6 +66,8 @@ class ChatViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true)
 
             try {
+                val availableModels = getAvailableModelsUseCase()
+
                 // First, load system settings (profiles)
                 val selectedProfileId = preferencesManager.selectedProfileId.first()
                 val customYaml = preferencesManager.systemPromptsYaml.first()
@@ -85,12 +90,14 @@ class ChatViewModel @Inject constructor(
                         messages = session.messages,
                         availableProfiles = profiles,
                         selectedProfile = profile,
-                        currentSystemPrompt = session.systemPrompt
+                        currentSystemPrompt = session.systemPrompt,
+                        availableModels = availableModels
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        availableProfiles = profiles
+                        availableProfiles = profiles,
+                        availableModels = availableModels
                     )
                 }
             } catch (e: Exception) {
@@ -190,6 +197,18 @@ class ChatViewModel @Inject constructor(
 
     fun toggleProfileSelector() {
         _uiState.value = _uiState.value.copy(showProfileSelector = !_uiState.value.showProfileSelector)
+    }
+
+    fun changeModel(modelName: String) {
+        val currentState = _uiState.value
+        val session = currentState.session ?: return
+        if (session.modelName == modelName) return
+
+        viewModelScope.launch {
+            val updatedSession = session.copy(modelName = modelName)
+            chatRepository.saveSession(updatedSession)
+            _uiState.value = _uiState.value.copy(session = updatedSession)
+        }
     }
 
     fun selectProfile(profile: SystemPromptProfile) {

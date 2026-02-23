@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
+import com.ollamachat.autopilot.AutoPilotPromptTemplates
 import com.ollamachat.ui.theme.AppTheme
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,8 @@ class PreferencesManager @Inject constructor(
         private val KEY_THEME = stringPreferencesKey("theme")
         private val KEY_SELECTED_PROFILE_ID = stringPreferencesKey("selected_profile_id")
         private val KEY_SYSTEM_PROMPTS_YAML = stringPreferencesKey("system_prompts_yaml")
+        private val KEY_AUTOPILOT_INITIAL_PROMPT = stringPreferencesKey("autopilot_initial_prompt")
+        private val KEY_AUTOPILOT_NEXT_PROMPT = stringPreferencesKey("autopilot_next_prompt")
 
         private const val DEFAULT_SERVER_URL = "http://localhost:11434"
         private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
@@ -80,6 +83,14 @@ class PreferencesManager @Inject constructor(
 
     val temperature: Flow<Float> = context.dataStore.data.map { prefs ->
         prefs[KEY_TEMPERATURE] ?: DEFAULT_TEMPERATURE
+    }
+
+    val autopilotInitialPrompt: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTOPILOT_INITIAL_PROMPT] ?: AutoPilotPromptTemplates.DEFAULT.initialPrompt
+    }
+
+    val autopilotNextPrompt: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTOPILOT_NEXT_PROMPT] ?: AutoPilotPromptTemplates.DEFAULT.nextPrompt
     }
 
     val theme: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -135,6 +146,25 @@ class PreferencesManager @Inject constructor(
     suspend fun saveSystemPromptsYaml(yaml: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SYSTEM_PROMPTS_YAML] = yaml
+        }
+    }
+
+    suspend fun saveAutopilotInitialPrompt(prompt: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTOPILOT_INITIAL_PROMPT] = prompt
+        }
+    }
+
+    suspend fun saveAutopilotNextPrompt(prompt: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTOPILOT_NEXT_PROMPT] = prompt
+        }
+    }
+
+    suspend fun resetAutopilotPrompts() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTOPILOT_INITIAL_PROMPT] = AutoPilotPromptTemplates.DEFAULT.initialPrompt
+            prefs[KEY_AUTOPILOT_NEXT_PROMPT] = AutoPilotPromptTemplates.DEFAULT.nextPrompt
         }
     }
 

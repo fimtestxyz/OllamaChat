@@ -49,6 +49,13 @@ interface OllamaApi {
     suspend fun generate(@Body request: ChatRequest): Response<ResponseBody>
 
     /**
+     * List running processes (ps)
+     * GET /api/ps
+     */
+    @GET("api/ps")
+    suspend fun getProcesses(): Response<List<PsProcess>>
+
+    /**
      * Get Ollama version
      * GET /api/version
      */
