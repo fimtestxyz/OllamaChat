@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.ollamachat.data.local.ChatDatabase
 import com.ollamachat.data.local.PreferencesManager
+import com.ollamachat.data.remote.ApiLoggingInterceptor
 import com.ollamachat.data.remote.OllamaApi
 import com.ollamachat.data.repository.ChatRepositoryImpl
 import com.ollamachat.data.repository.ModelRepositoryImpl
@@ -45,6 +46,7 @@ object AppModule {
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(loggingInterceptor)
+            .addInterceptor(ApiLoggingInterceptor())
             .retryOnConnectionFailure(true)
             .build()
     }

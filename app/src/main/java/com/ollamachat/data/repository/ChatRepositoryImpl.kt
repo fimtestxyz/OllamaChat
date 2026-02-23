@@ -11,6 +11,8 @@ import com.ollamachat.domain.model.ChatSession
 import com.ollamachat.domain.model.Message
 import com.ollamachat.domain.model.MessageRole
 import com.ollamachat.domain.repository.ChatRepository
+import com.ollamachat.logging.ApiLogEntry
+import com.ollamachat.logging.ApiLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -85,6 +87,7 @@ class ChatRepositoryImpl @Inject constructor(
             val requestBodyObj = jsonBody.toRequestBody(mediaType)
 
             val baseUrl = getServerUrl()
+            val logStart = System.currentTimeMillis()
             val request = Request.Builder()
                 .url("${baseUrl}api/chat")
                 .post(requestBodyObj)
@@ -100,6 +103,16 @@ class ChatRepositoryImpl @Inject constructor(
             if (!response.isSuccessful) {
                 val errorBody = response.body?.string() ?: "Unknown error"
                 Log.e(TAG, "HTTP Error: ${response.code} - $errorBody")
+                ApiLogger.log(
+                    ApiLogEntry(
+                        method = request.method,
+                        url = request.url.toString(),
+                        requestPayload = jsonBody,
+                        responsePayload = errorBody,
+                        statusCode = response.code,
+                        durationMs = System.currentTimeMillis() - logStart
+                    )
+                )
                 emit(Result.failure(Exception("HTTP ${response.code}: ${response.message}")))
                 return@flow
             }
@@ -108,6 +121,17 @@ class ChatRepositoryImpl @Inject constructor(
             val responseContent = parseStreamingResponse(responseBody)
 
             Log.d(TAG, "Parsed response: '$responseContent'")
+
+            ApiLogger.log(
+                ApiLogEntry(
+                    method = request.method,
+                    url = request.url.toString(),
+                    requestPayload = jsonBody,
+                    responsePayload = responseContent,
+                    statusCode = response.code,
+                    durationMs = System.currentTimeMillis() - logStart
+                )
+            )
 
             if (responseContent.isNotEmpty()) {
                 emit(Result.success(responseContent))

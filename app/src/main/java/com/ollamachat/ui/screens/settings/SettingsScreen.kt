@@ -56,7 +56,8 @@ import com.ollamachat.ui.theme.AppTheme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    onViewLogs: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -461,6 +462,21 @@ fun SettingsScreen(
                     text = "Lower = more focused, Higher = more creative",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SectionCard(title = "Logging") {
+                Button(
+                    onClick = onViewLogs,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("View HTTP Logs")
+                }
+                Text(
+                    text = "See the raw request/responses between the app and Ollama.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
 

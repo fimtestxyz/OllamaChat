@@ -2,16 +2,17 @@ package com.ollamachat.ui.navigation
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ModelTraining
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,6 +34,7 @@ import androidx.navigation.navArgument
 import com.ollamachat.ui.screens.chat.ChatScreen
 import com.ollamachat.ui.screens.home.HomeScreen
 import com.ollamachat.ui.screens.models.ModelsScreen
+import com.ollamachat.ui.screens.logs.LogsScreen
 import com.ollamachat.ui.screens.settings.SettingsScreen
 import com.ollamachat.ui.screens.autopilot.AutoPilotScreen
 
@@ -78,6 +80,13 @@ sealed class Screen(
     ) {
         fun createRoute(sessionId: String) = "chat/$sessionId"
     }
+
+    data object Logs : Screen(
+        route = "logs",
+        title = "Logs",
+        selectedIcon = Icons.Filled.Info,
+        unselectedIcon = Icons.Outlined.Settings
+    )
 }
 
 val bottomNavItems = listOf(
@@ -151,7 +160,7 @@ fun OllamaChatNavigation(
             }
 
             composable(Screen.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(onViewLogs = { navController.navigate(Screen.Logs.route) })
             }
 
             composable(
@@ -165,6 +174,10 @@ fun OllamaChatNavigation(
                     sessionId = sessionId,
                     onBack = { navController.popBackStack() }
                 )
+            }
+
+            composable(Screen.Logs.route) {
+                LogsScreen(onBack = { navController.popBackStack() })
             }
         }
     }
