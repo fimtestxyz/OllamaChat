@@ -1,5 +1,6 @@
 package com.ollamachat.ui.screens.autopilot
 
+import androidx.compose.animation.core.copy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ollamachat.data.local.PreferencesManager
@@ -33,11 +34,15 @@ data class AutoPilotUiState(
     val isRunning: Boolean = false,
     val turns: List<AutoPilotTurn> = emptyList(),
     val currentStep: Int = 0,
-    val maxSteps: Int = 10,
     val error: String? = null,
+
+    // AutoPilot sessions
     val sessions: List<ChatSession> = emptyList(),
     val sessionSearchQuery: String = "",
-    val currentSessionId: String? = null
+    val currentSessionId: String? = null,
+
+    // Settings
+    val maxSteps: Int = 12
 )
 
 @HiltViewModel
@@ -76,22 +81,6 @@ class AutoPilotViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(topic = topic)
     }
 
-    fun onMaxStepsChange(steps: Int) {
-        _uiState.value = _uiState.value.copy(maxSteps = steps.coerceIn(1, 50))
-    }
-
-    fun reset() {
-        autopilotJob?.cancel()
-        _uiState.value = _uiState.value.copy(
-            topic = "",
-            isRunning = false,
-            turns = emptyList(),
-            currentStep = 0,
-            error = null,
-            currentSessionId = null
-        )
-    }
-
     fun onModelChange(model: String) {
         _uiState.value = _uiState.value.copy(modelName = model)
     }
@@ -106,23 +95,33 @@ class AutoPilotViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showModelDropdown = false)
     }
 
-    fun stop() {
-        autopilotJob?.cancel()
-        _uiState.value = _uiState.value.copy(isRunning = false)
+    fun onMaxStepsChange(text: String) {
+        val cleaned = text.filter { it.isDigit() }
+        val value = cleaned.toIntOrNull() ?: _uiState.value.maxSteps
+        _uiState.value = _uiState.value.copy(maxSteps = value.coerceIn(1, 100))
     }
 
-    fun start(existingSession: ChatSession? = null) {
-        val topic = _uiState.value.topic.trim()
+    fun onSessionSearchQueryChange(query: String) {
+        _uiState.value = _uiState.value.copy(sessionSearchQuery = query)
+    }
+
+    fun start() {
+        startFromSession(null)
+    }
+
+    fun startFromSession(session: ChatSession?) {
+        val topic = if (session != null) {
+            session.title.removePrefix("AutoPilot:").trim().ifEmpty { _uiState.value.topic.trim() }
+        } else {
+            _uiState.value.topic.trim()
+        }
+
         if (topic.isEmpty() || _uiState.value.isRunning) return
 
         viewModelScope.launch {
-            val existingSessionId = existingSession?.id ?: _uiState.value.currentSessionId
-            val isContinuing = existingSessionId != null
-
-            val sessionId = if (isContinuing) {
-                existingSessionId!!
+            val sessionId = if (session != null) {
+                session.id
             } else {
-                // create a new session in the DB
                 val newSession = chatRepository.createSession(
                     title = "AutoPilot: $topic",
                     modelName = _uiState.value.modelName,
@@ -131,17 +130,22 @@ class AutoPilotViewModel @Inject constructor(
                 newSession.id
             }
 
+            val initialTurns = if (session != null) {
+                reconstructTurnsFromSession(session)
+            } else emptyList()
+
             _uiState.value = _uiState.value.copy(
+                topic = topic,
                 isRunning = true,
-                turns = if (isContinuing) _uiState.value.turns else emptyList(),
-                currentStep = if (isContinuing) _uiState.value.turns.size else 0,
+                turns = initialTurns,
+                currentStep = initialTurns.size,
                 error = null,
                 currentSessionId = sessionId
             )
 
             autopilotJob = viewModelScope.launch {
                 try {
-                    runLoop(sessionId, _uiState.value.maxSteps)
+                    runLoop()
                 } catch (e: Exception) {
                     _uiState.value = _uiState.value.copy(
                         isRunning = false,
@@ -152,34 +156,41 @@ class AutoPilotViewModel @Inject constructor(
         }
     }
 
-    private suspend fun runLoop(sessionId: String, maxSteps: Int) {
+    fun stop() {
+        autopilotJob?.cancel()
+        _uiState.value = _uiState.value.copy(isRunning = false)
+    }
+
+    private suspend fun runLoop() {
         var step = _uiState.value.currentStep
         var lastAnswer: String? = _uiState.value.turns.lastOrNull()?.answer
+        val maxSteps = _uiState.value.maxSteps
 
         while (_uiState.value.isRunning && step < maxSteps) {
+            val state = _uiState.value
+            val sessionId = state.currentSessionId ?: break
+
             val nextQuestion = if (step == 0) {
-                buildInitialQuestion(_uiState.value.topic)
+                buildInitialQuestion(state.topic)
             } else {
-                buildNextQuestion(topic = _uiState.value.topic, lastAnswer = lastAnswer!!)
+                buildNextQuestion(topic = state.topic, lastAnswer = lastAnswer!!)
             }
 
             val startedAt = System.currentTimeMillis()
             val answer = askModel(nextQuestion)
             val finishedAt = System.currentTimeMillis()
 
-            val currentTurns = _uiState.value.turns + AutoPilotTurn(
+            val currentTurns = state.turns + AutoPilotTurn(
                 question = nextQuestion,
                 answer = answer,
                 startedAtMs = startedAt,
                 finishedAtMs = finishedAt
             )
 
-            _uiState.value = _uiState.value.copy(
+            _uiState.value = state.copy(
                 turns = currentTurns,
                 currentStep = step + 1
             )
-
-            // Persist into ChatSession
 
             appendTurnToSession(
                 sessionId = sessionId,
@@ -247,41 +258,6 @@ class AutoPilotViewModel @Inject constructor(
         return resultText
     }
 
-    fun onSessionSearchQueryChange(query: String) {
-        _uiState.value = _uiState.value.copy(sessionSearchQuery = query)
-    }
-
-    fun selectSession(session: ChatSession) {
-        val topic = session.title.removePrefix("AutoPilot: ").trim()
-        val turns = mutableListOf<AutoPilotTurn>()
-
-        // Reconstruct turns from messages
-        // Messages are SYSTEM, then pairs of USER (question) and ASSISTANT (answer)
-        val messages = session.messages.filter { it.role != MessageRole.SYSTEM }
-        for (i in 0 until messages.size - 1 step 2) {
-            val userMsg = messages[i]
-            val assistantMsg = messages[i + 1]
-            if (userMsg.role == MessageRole.USER && assistantMsg.role == MessageRole.ASSISTANT) {
-                turns.add(
-                    AutoPilotTurn(
-                        question = userMsg.content,
-                        answer = assistantMsg.content,
-                        startedAtMs = 0,
-                        finishedAtMs = 0
-                    )
-                )
-            }
-        }
-
-        _uiState.value = _uiState.value.copy(
-            topic = topic,
-            modelName = session.modelName,
-            turns = turns,
-            currentStep = turns.size,
-            currentSessionId = session.id
-        )
-    }
-
     private suspend fun appendTurnToSession(
         sessionId: String,
         question: String,
@@ -299,6 +275,50 @@ class AutoPilotViewModel @Inject constructor(
             )
         )
     }
-    
+
+
+    fun deleteSession(session: ChatSession) {
+        viewModelScope.launch {        // 1. Delete the session from your persistent storage (database/repository)
+            chatRepository.deleteSession(session.id)
+
+            // 2. Update the UI state to immediately reflect the change.
+            //    Using .value is the most direct way to update the state.
+            _uiState.value = _uiState.value.copy(
+                sessions = _uiState.value.sessions.filterNot { it.id == session.id }
+            )
+        }
+    }
+
+    private fun reconstructTurnsFromSession(session: ChatSession): List<AutoPilotTurn> {
+        val turns = mutableListOf<AutoPilotTurn>()
+        val msgs = session.messages
+        var i = 0
+        while (i < msgs.size) {
+            if (msgs[i].role == MessageRole.USER && i + 1 < msgs.size && msgs[i + 1].role == MessageRole.ASSISTANT) {
+                val q = msgs[i].content
+                val a = msgs[i + 1].content
+                val tsStart = msgs[i].timestamp
+                val tsEnd = msgs[i + 1].timestamp
+                turns.add(
+                    AutoPilotTurn(
+                        question = q,
+                        answer = a,
+                        startedAtMs = tsStart,
+                        finishedAtMs = tsEnd
+                    )
+                )
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return turns
+    }
+
 }
+
+
+
+
+
 

@@ -1,5 +1,7 @@
 package com.ollamachat.ui.screens.autopilot
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,25 +9,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import android.content.Intent
-import androidx.compose.foundation.text.KeyboardOptions
+import com.ollamachat.domain.model.ChatSession
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,37 +37,45 @@ fun AutoPilotScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Reset state when entering the AutoPilot screen via bottom nav if it's empty
-    LaunchedEffect(Unit) {
-        if (uiState.currentSessionId == null && uiState.turns.isEmpty()) {
-             viewModel.reset()
-        }
-    }
-
-    // Side drawer state for AutoPilot session history
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // State for the confirmation dialog
+    var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
+
+    // Show confirmation dialog when a session is marked for deletion
+    if (sessionToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            title = { Text("Delete Session") },
+            text = { Text("Are you sure you want to delete the session titled \"${sessionToDelete?.title}\"? This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sessionToDelete?.let { viewModel.deleteSession(it) }
+                        sessionToDelete = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "AutoPilot Sessions",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    TextButton(onClick = {
-                        viewModel.reset()
-                        scope.launch { drawerState.close() }
-                    }) {
-                        Text("New")
-                    }
-                }
+                Text(
+                    text = "AutoPilot Sessions",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
                 OutlinedTextField(
                     value = uiState.sessionSearchQuery,
                     onValueChange = viewModel::onSessionSearchQueryChange,
@@ -75,37 +84,35 @@ fun AutoPilotScreen(
                         .padding(horizontal = 16.dp),
                     label = { Text("Search sessions") }
                 )
+
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(
                     modifier = Modifier.fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val q = uiState.sessionSearchQuery.trim()
-                    val filtered = if (q.isBlank()) {
-                        uiState.sessions
-                    } else {
-                        uiState.sessions.map { session ->
-                            val titleMatchCount = session.title.split(Regex("\\s+")).count { it.contains(q, ignoreCase = true) }
-                            val messageMatchCount = session.messages.count { it.content.contains(q, ignoreCase = true) }
-                            val score = (titleMatchCount * 5) + messageMatchCount
-                            session to score
-                        }.filter { it.second > 0 }
-                        .sortedByDescending { it.second }
-                        .map { it.first }
-                    }
+                    val filtered = rankSessions(uiState.sessions, uiState.sessionSearchQuery)
                     itemsIndexed(filtered) { _, session ->
                         ListItem(
-                            modifier = Modifier.clickable {
-                                viewModel.selectSession(session)
-                                scope.launch { drawerState.close() }
-                            },
-                            headlineContent = { Text(session.title) },
+                            headlineContent = { Text(session.title, maxLines = 1) },
                             supportingContent = {
                                 Text(
                                     text = session.preview,
                                     maxLines = 2,
                                     style = MaterialTheme.typography.bodySmall
                                 )
+                            },
+                            trailingContent = {
+                                IconButton(onClick = { sessionToDelete = session }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete session",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            },
+                            modifier = Modifier.clickable {
+                                viewModel.startFromSession(session)
+                                scope.launch { drawerState.close() }
                             }
                         )
                         Divider()
@@ -114,188 +121,211 @@ fun AutoPilotScreen(
             }
         }
     ) {
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "AutoPilot",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        scope.launch {
-                            if (drawerState.isOpen) {
-                                drawerState.close()
-                            } else {
-                                drawerState.open()
-                            }
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.Menu,
-                            contentDescription = "AutoPilot sessions"
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            if (uiState.turns.isNotEmpty()) {
-                                val markdown = buildMarkdownExport(uiState)
-                                shareMarkdown(context, markdown)
-                            }
-                        },
-                        enabled = uiState.turns.isNotEmpty()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.IosShare,
-                            contentDescription = "Export as Markdown"
-                        )
-                    }
-                }
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Topic input
-            OutlinedTextField(
-                value = uiState.topic,
-                onValueChange = viewModel::onTopicChange,
-                label = { Text("Topic") },
-                placeholder = { Text("e.g. Scraping strategy for e-commerce price monitoring") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Configurable Max Steps
-            OutlinedTextField(
-                value = uiState.maxSteps.toString(),
-                onValueChange = { newValue ->
-                    newValue.toIntOrNull()?.let { viewModel.onMaxStepsChange(it) }
-                },
-                label = { Text("Max Iterations") },
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-
-            // Model selector: default from Settings, but user can switch
-            Box(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = uiState.modelName,
-                    onValueChange = {},
-                    label = { Text("Model") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.toggleModelDropdown() },
-                    readOnly = true,
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Choose model"
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "AutoPilot",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
                         )
                     },
-                    enabled = false,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                        disabledBorderColor = MaterialTheme.colorScheme.outline,
-                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            scope.launch {
+                                if (drawerState.isOpen) {
+                                    drawerState.close()
+                                } else {
+                                    drawerState.open()
+                                }
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = "AutoPilot sessions"
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                if (uiState.turns.isNotEmpty()) {
+                                    val markdown = buildMarkdownExport(uiState)
+                                    shareMarkdown(context, markdown)
+                                }
+                            },
+                            enabled = uiState.turns.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.IosShare,
+                                contentDescription = "Export as Markdown"
+                            )
+                        }
+                    }
                 )
+            }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Collapsible controls
+                val showControls = remember { mutableStateOf(true) }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .clickable { viewModel.toggleModelDropdown() }
-                )
-
-                DropdownMenu(
-                    expanded = uiState.showModelDropdown,
-                    onDismissRequest = { viewModel.dismissModelDropdown() },
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .background(MaterialTheme.colorScheme.surface)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (uiState.availableModels.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("No models loaded. Use Test & Load in Settings.") },
-                            onClick = {}
+                    Text(
+                        text = "Topic & Settings",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    TextButton(onClick = { showControls.value = !showControls.value }) {
+                        Text(if (showControls.value) "Hide" else "Show")
+                    }
+                }
+
+                AnimatedVisibility(visible = showControls.value) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Topic input
+                        OutlinedTextField(
+                            value = uiState.topic,
+                            onValueChange = viewModel::onTopicChange,
+                            label = { Text("Topic") },
+                            placeholder = { Text("e.g. Scraping strategy for e-commerce price monitoring") },
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
-                        uiState.availableModels.forEach { model ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = model,
-                                        fontWeight = if (model == uiState.modelName)
-                                            FontWeight.Bold else FontWeight.Normal
+
+                        // Model selector: default from Settings, but user can switch
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = uiState.modelName,
+                                onValueChange = {},
+                                label = { Text("Model") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.toggleModelDropdown() },
+                                readOnly = true,
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Choose model"
                                     )
                                 },
-                                onClick = { viewModel.onModelChange(model) }
+                                enabled = false,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                                    disabledBorderColor = MaterialTheme.colorScheme.outline,
+                                    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .clickable { viewModel.toggleModelDropdown() }
+                            )
+
+                            DropdownMenu(
+                                expanded = uiState.showModelDropdown,
+                                onDismissRequest = { viewModel.dismissModelDropdown() },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.9f)
+                                    .background(MaterialTheme.colorScheme.surface)
+                            ) {
+                                if (uiState.availableModels.isEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("No models loaded. Use Test & Load in Settings.") },
+                                        onClick = {}
+                                    )
+                                } else {
+                                    uiState.availableModels.forEach { model ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = model,
+                                                    fontWeight = if (model == uiState.modelName)
+                                                        FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            onClick = { viewModel.onModelChange(model) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Max steps (advanced)
+                        OutlinedTextField(
+                            value = uiState.maxSteps.toString(),
+                            onValueChange = viewModel::onMaxStepsChange,
+                            label = { Text("Max steps") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        // Controls
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.start() },
+                                enabled = uiState.topic.isNotBlank() && !uiState.isRunning
+                            ) { Text("Start") }
+
+                            OutlinedButton(
+                                onClick = viewModel::stop,
+                                enabled = uiState.isRunning
+                            ) { Text("Stop") }
+                        }
+
+                        if (uiState.isRunning) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
                             )
                         }
                     }
                 }
-            }
 
-            // Controls
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = viewModel::start,
-                    enabled = uiState.topic.isNotBlank() && !uiState.isRunning
-                ) { Text("Start") }
+                // Error
+                uiState.error?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
-                OutlinedButton(
-                    onClick = viewModel::stop,
-                    enabled = uiState.isRunning
-                ) { Text("Stop") }
-            }
-
-            // New: linear progress bar when running
-            if (uiState.isRunning) {
-                LinearProgressIndicator(
+                // Chat area
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                )
-            }
-
-
-            // Error
-            uiState.error?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            // Conversation
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(uiState.turns) { index, turn ->
-                    AutoPilotTurnItem(step = index + 1, turn = turn)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(uiState.turns) { index, turn ->
+                            AutoPilotTurnItem(step = index + 1, turn = turn)
+                        }
+                    }
                 }
             }
         }
     }
-}
 }
 
 @Composable
@@ -337,12 +367,12 @@ fun AutoPilotTurnItem(
 
             Spacer(Modifier.height(4.dp))
 
-            // Question in primary color
             Text(
                 text = turn.question,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.widthIn(max = 320.dp)
             )
 
             if (expandedState.value) {
@@ -352,11 +382,11 @@ fun AutoPilotTurnItem(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
-                // Answer in onSurface color
                 Text(
                     text = turn.answer,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.widthIn(max = 320.dp)
                 )
             } else {
                 Spacer(Modifier.height(4.dp))
@@ -370,62 +400,72 @@ fun AutoPilotTurnItem(
     }
 }
 
+private fun rankSessions(
+    sessions: List<com.ollamachat.domain.model.ChatSession>,
+    query: String
+): List<com.ollamachat.domain.model.ChatSession> {
+    val q = query.trim().lowercase()
+    if (q.isBlank()) return sessions
 
+    return sessions.map { session ->
+        val text = buildString {
+            append(session.title)
+            append('\n')
+            session.messages.forEach { msg ->
+                append(msg.content)
+                append('\n')
+            }
+        }.lowercase()
 
-fun buildMarkdownExport(state: AutoPilotUiState): String {
-    val sb = StringBuilder()
-    sb.appendLine("# AutoPilot Session")
-    sb.appendLine()
-    sb.appendLine("**Topic:** ${state.topic}")
-    sb.appendLine("**Model:** ${state.modelName}")
-    sb.appendLine("**Steps:** ${state.turns.size}")
-    sb.appendLine()
+        val score = if (text.contains(q)) {
+            text.windowed(q.length) { window -> if (window == q) 1 else 0 }.sum()
+        } else 0
 
-    state.turns.forEachIndexed { index, turn ->
-        val step = index + 1
-        val seconds = turn.durationMs / 1000.0
-        sb.appendLine("## Step $step")
-        sb.appendLine()
-        sb.appendLine("**Question** (⏱ ${"%.1f".format(seconds)}s):")
-        sb.appendLine()
-        sb.appendLine("> ${turn.question}")
-        sb.appendLine()
-        sb.appendLine("**Answer:**")
-        sb.appendLine()
-        sb.appendLine(turn.answer)
-        sb.appendLine()
+        session to score
     }
-
-    return sb.toString()
+        .filter { it.second > 0 }
+        .sortedByDescending { it.second } // Corrected: should be sorted by descending score
+        .map { it.first }
 }
 
-fun shareMarkdown(context: android.content.Context, markdown: String) {
-    try {
-        // Write to a temp file in cache
-        val fileName = "autopilot_session_${System.currentTimeMillis()}.md"
-        val file = java.io.File(context.cacheDir, fileName)
-        file.writeText(markdown)
 
-        // Use FileProvider (make sure you have one configured in Manifest)
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
+// In AutoPilotScreen.kt (at the end of the file)
 
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/markdown"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+private fun buildMarkdownExport(uiState: AutoPilotUiState): String {
+    return buildString {
+        appendLine("# AutoPilot Session: ${uiState.topic}")
+        appendLine()
+        appendLine("## Model: `${uiState.modelName}`")
+        appendLine("## Max Iterations: `${uiState.maxSteps}`")
+        appendLine()
+        appendLine("---")
+        appendLine()
+
+        uiState.turns.forEachIndexed { index, turn ->
+            appendLine("### Step ${index + 1}")
+            appendLine()
+            appendLine("**Question:**")
+            appendLine(turn.question)
+            appendLine()
+            appendLine("**Answer:**")
+            appendLine(turn.answer)
+            appendLine()
+            appendLine("*Duration: ${turn.durationMs / 1000.0}s*")
+            appendLine()
+            appendLine("---")
+            appendLine()
         }
-        context.startActivity(Intent.createChooser(intent, "Export AutoPilot session"))
-    } catch (e: Exception) {
-        // Fallback to plain text share if something goes wrong
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, markdown)
-        }
-        context.startActivity(Intent.createChooser(intent, "Export AutoPilot session"))
     }
+}
+
+private fun shareMarkdown(context: android.content.Context, markdown: String) {
+    val sendIntent: Intent = Intent().apply {
+        action = Intent.ACTION_SEND
+        putExtra(Intent.EXTRA_TEXT, markdown)
+        type = "text/plain"
+    }
+
+    val shareIntent = Intent.createChooser(sendIntent, "Share AutoPilot Session")
+    context.startActivity(shareIntent)
 }
 
