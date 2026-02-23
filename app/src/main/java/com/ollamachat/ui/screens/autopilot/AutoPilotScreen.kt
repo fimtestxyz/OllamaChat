@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import android.content.Intent
+import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,6 +36,13 @@ fun AutoPilotScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
+    // Reset state when entering the AutoPilot screen via bottom nav if it's empty
+    LaunchedEffect(Unit) {
+        if (uiState.currentSessionId == null && uiState.turns.isEmpty()) {
+             viewModel.reset()
+        }
+    }
+
     // Side drawer state for AutoPilot session history
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -41,11 +51,22 @@ fun AutoPilotScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
-                Text(
-                    text = "AutoPilot Sessions",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AutoPilot Sessions",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TextButton(onClick = {
+                        viewModel.reset()
+                        scope.launch { drawerState.close() }
+                    }) {
+                        Text("New")
+                    }
+                }
                 OutlinedTextField(
                     value = uiState.sessionSearchQuery,
                     onValueChange = viewModel::onSessionSearchQueryChange,
@@ -59,14 +80,25 @@ fun AutoPilotScreen(
                     modifier = Modifier.fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val filtered = uiState.sessions.filter { session ->
-                        val q = uiState.sessionSearchQuery.trim()
-                        if (q.isBlank()) true
-                        else session.title.contains(q, ignoreCase = true) ||
-                            session.preview.contains(q, ignoreCase = true)
+                    val q = uiState.sessionSearchQuery.trim()
+                    val filtered = if (q.isBlank()) {
+                        uiState.sessions
+                    } else {
+                        uiState.sessions.map { session ->
+                            val titleMatchCount = session.title.split(Regex("\\s+")).count { it.contains(q, ignoreCase = true) }
+                            val messageMatchCount = session.messages.count { it.content.contains(q, ignoreCase = true) }
+                            val score = (titleMatchCount * 5) + messageMatchCount
+                            session to score
+                        }.filter { it.second > 0 }
+                        .sortedByDescending { it.second }
+                        .map { it.first }
                     }
                     itemsIndexed(filtered) { _, session ->
                         ListItem(
+                            modifier = Modifier.clickable {
+                                viewModel.selectSession(session)
+                                scope.launch { drawerState.close() }
+                            },
                             headlineContent = { Text(session.title) },
                             supportingContent = {
                                 Text(
@@ -142,6 +174,17 @@ fun AutoPilotScreen(
                 label = { Text("Topic") },
                 placeholder = { Text("e.g. Scraping strategy for e-commerce price monitoring") },
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            // Configurable Max Steps
+            OutlinedTextField(
+                value = uiState.maxSteps.toString(),
+                onValueChange = { newValue ->
+                    newValue.toIntOrNull()?.let { viewModel.onMaxStepsChange(it) }
+                },
+                label = { Text("Max Iterations") },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
 
             // Model selector: default from Settings, but user can switch
