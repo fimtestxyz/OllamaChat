@@ -33,7 +33,9 @@ data class AutoPilotUiState(
     val isRunning: Boolean = false,
     val turns: List<AutoPilotTurn> = emptyList(),
     val currentStep: Int = 0,
-    val error: String? = null
+    val error: String? = null,
+    val sessions: List<ChatSession> = emptyList(),
+    val sessionSearchQuery: String = ""
 )
 
 @HiltViewModel
@@ -57,6 +59,14 @@ class AutoPilotViewModel @Inject constructor(
                 modelName = defaultModel,
                 availableModels = installed.ifEmpty { listOf(defaultModel) }
             )
+        }
+
+        // Collect all sessions and filter AutoPilot ones
+        viewModelScope.launch {
+            chatRepository.getAllSessions().collect { allSessions ->
+                val autoSessions = allSessions.filter { it.title.startsWith("AutoPilot:") }
+                _uiState.value = _uiState.value.copy(sessions = autoSessions)
+            }
         }
     }
 
@@ -237,6 +247,10 @@ class AutoPilotViewModel @Inject constructor(
         viewModelScope.launch {
             chatRepository.saveSession(session)
         }
+    }
+
+    fun onSessionSearchQueryChange(query: String) {
+        _uiState.value = _uiState.value.copy(sessionSearchQuery = query)
     }
 }
 

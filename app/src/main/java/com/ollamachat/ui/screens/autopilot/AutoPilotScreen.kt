@@ -8,19 +8,22 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import android.content.Intent
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,8 +31,57 @@ fun AutoPilotScreen(
     viewModel: AutoPilotViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
     val context = LocalContext.current
+
+    // Side drawer state for AutoPilot session history
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text(
+                    text = "AutoPilot Sessions",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+                OutlinedTextField(
+                    value = uiState.sessionSearchQuery,
+                    onValueChange = viewModel::onSessionSearchQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    label = { Text("Search sessions") }
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val filtered = uiState.sessions.filter { session ->
+                        val q = uiState.sessionSearchQuery.trim()
+                        if (q.isBlank()) true
+                        else session.title.contains(q, ignoreCase = true) ||
+                            session.preview.contains(q, ignoreCase = true)
+                    }
+                    itemsIndexed(filtered) { _, session ->
+                        ListItem(
+                            headlineContent = { Text(session.title) },
+                            supportingContent = {
+                                Text(
+                                    text = session.preview,
+                                    maxLines = 2,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        )
+                        Divider()
+                    }
+                }
+            }
+        }
+    ) {
 
     Scaffold(
         topBar = {
@@ -40,6 +92,22 @@ fun AutoPilotScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
+                },
+                navigationIcon = {
+                    IconButton(onClick = {
+                        scope.launch {
+                            if (drawerState.isOpen) {
+                                drawerState.close()
+                            } else {
+                                drawerState.open()
+                            }
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Menu,
+                            contentDescription = "AutoPilot sessions"
+                        )
+                    }
                 },
                 actions = {
                     IconButton(
@@ -144,16 +212,23 @@ fun AutoPilotScreen(
                 Button(
                     onClick = viewModel::start,
                     enabled = uiState.topic.isNotBlank() && !uiState.isRunning
-                ) {
-                    Text("Start")
-                }
+                ) { Text("Start") }
+
                 OutlinedButton(
                     onClick = viewModel::stop,
                     enabled = uiState.isRunning
-                ) {
-                    Text("Stop")
-                }
+                ) { Text("Stop") }
             }
+
+            // New: linear progress bar when running
+            if (uiState.isRunning) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                )
+            }
+
 
             // Error
             uiState.error?.let {
@@ -177,6 +252,7 @@ fun AutoPilotScreen(
             }
         }
     }
+}
 }
 
 @Composable
@@ -218,10 +294,12 @@ fun AutoPilotTurnItem(
 
             Spacer(Modifier.height(4.dp))
 
+            // Question in primary color
             Text(
                 text = turn.question,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary
             )
 
             if (expandedState.value) {
@@ -231,9 +309,11 @@ fun AutoPilotTurnItem(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
+                // Answer in onSurface color
                 Text(
                     text = turn.answer,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             } else {
                 Spacer(Modifier.height(4.dp))
@@ -246,6 +326,7 @@ fun AutoPilotTurnItem(
         }
     }
 }
+
 
 
 fun buildMarkdownExport(state: AutoPilotUiState): String {
@@ -276,9 +357,32 @@ fun buildMarkdownExport(state: AutoPilotUiState): String {
 }
 
 fun shareMarkdown(context: android.content.Context, markdown: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/markdown"
-        putExtra(Intent.EXTRA_TEXT, markdown)
+    try {
+        // Write to a temp file in cache
+        val fileName = "autopilot_session_${System.currentTimeMillis()}.md"
+        val file = java.io.File(context.cacheDir, fileName)
+        file.writeText(markdown)
+
+        // Use FileProvider (make sure you have one configured in Manifest)
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/markdown"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Export AutoPilot session"))
+    } catch (e: Exception) {
+        // Fallback to plain text share if something goes wrong
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, markdown)
+        }
+        context.startActivity(Intent.createChooser(intent, "Export AutoPilot session"))
     }
-    context.startActivity(Intent.createChooser(intent, "Export AutoPilot session"))
 }
+

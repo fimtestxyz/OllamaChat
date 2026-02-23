@@ -82,8 +82,8 @@ sealed class Screen(
 
 val bottomNavItems = listOf(
     Screen.Home,
-    Screen.Models,
     Screen.AutoPilot,
+    Screen.Models,
     Screen.Settings
 )
 
