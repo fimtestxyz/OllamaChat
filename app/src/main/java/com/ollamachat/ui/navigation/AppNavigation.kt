@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ModelTraining
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
@@ -37,6 +38,7 @@ import com.ollamachat.ui.screens.models.ModelsScreen
 import com.ollamachat.ui.screens.logs.LogsScreen
 import com.ollamachat.ui.screens.settings.SettingsScreen
 import com.ollamachat.ui.screens.autopilot.AutoPilotScreen
+import com.ollamachat.ui.screens.urlconverter.UrlConverterScreen
 
 sealed class Screen(
     val route: String,
@@ -56,6 +58,13 @@ sealed class Screen(
         title = "Models",
         selectedIcon = Icons.Filled.ModelTraining,
         unselectedIcon = Icons.Outlined.ModelTraining
+    )
+
+    data object UrlConverter : Screen(
+        route = "converter",
+        title = "Converter",
+        selectedIcon = Icons.Filled.Share,
+        unselectedIcon = Icons.Outlined.Settings
     )
 
     data object Settings : Screen(
@@ -92,6 +101,7 @@ sealed class Screen(
 val bottomNavItems = listOf(
     Screen.Home,
     Screen.AutoPilot,
+    Screen.UrlConverter,
     Screen.Models,
     Screen.Settings
 )
@@ -157,6 +167,10 @@ fun OllamaChatNavigation(
 
             composable(Screen.AutoPilot.route) {
                 AutoPilotScreen()
+            }
+
+            composable(Screen.UrlConverter.route) {
+                UrlConverterScreen()
             }
 
             composable(Screen.Settings.route) {
