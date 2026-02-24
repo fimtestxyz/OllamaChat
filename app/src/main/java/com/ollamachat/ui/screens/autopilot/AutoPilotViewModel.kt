@@ -45,6 +45,7 @@ data class AutoPilotUiState(
     val sessions: List<ChatSession> = emptyList(),
     val sessionSearchQuery: String = "",
     val currentSessionId: String? = null,
+    val isTopicLocked: Boolean = false,
 
     // Settings
     val initialPromptTemplate: String = AutoPilotPromptTemplates.DEFAULT.initialPrompt,
@@ -106,6 +107,7 @@ class AutoPilotViewModel @Inject constructor(
     }
 
     fun onTopicChange(topic: String) {
+        if (_uiState.value.isTopicLocked) return
         _uiState.value = _uiState.value.copy(topic = topic)
     }
 
@@ -174,6 +176,19 @@ class AutoPilotViewModel @Inject constructor(
         startFromSession(null)
     }
 
+    fun prepareNewSession() {
+        autopilotJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            topic = _uiState.value.topic,
+            isRunning = false,
+            turns = emptyList(),
+            currentStep = 0,
+            error = null,
+            currentSessionId = null,
+            isTopicLocked = false
+        )
+    }
+
     fun startFromSession(session: ChatSession?) {
         val topic = if (session != null) {
             session.title.removePrefix("AutoPilot:").trim().ifEmpty { _uiState.value.topic.trim() }
@@ -205,7 +220,8 @@ class AutoPilotViewModel @Inject constructor(
                 turns = initialTurns,
                 currentStep = initialTurns.size,
                 error = null,
-                currentSessionId = sessionId
+                currentSessionId = sessionId,
+                isTopicLocked = session != null
             )
 
             autopilotJob = viewModelScope.launch {
@@ -223,7 +239,10 @@ class AutoPilotViewModel @Inject constructor(
 
     fun stop() {
         autopilotJob?.cancel()
-        _uiState.value = _uiState.value.copy(isRunning = false)
+        _uiState.value = _uiState.value.copy(
+            isRunning = false,
+            isTopicLocked = _uiState.value.currentSessionId != null
+        )
     }
 
     private suspend fun runLoop() {

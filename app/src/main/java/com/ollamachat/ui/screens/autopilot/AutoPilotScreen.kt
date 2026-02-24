@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -76,11 +77,27 @@ fun AutoPilotScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
-                Text(
-                    text = "AutoPilot Sessions",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AutoPilot Sessions",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    IconButton(onClick = {
+                        viewModel.prepareNewSession()
+                        scope.launch { drawerState.close() }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Start new session"
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = uiState.sessionSearchQuery,
                     onValueChange = viewModel::onSessionSearchQueryChange,
@@ -212,7 +229,13 @@ fun AutoPilotScreen(
                             onValueChange = viewModel::onTopicChange,
                             label = { Text("Topic") },
                             placeholder = { Text("e.g. Scraping strategy for e-commerce price monitoring") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !uiState.isTopicLocked,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                disabledTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                disabledBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         )
 
                         // Model selector: default from Settings, but user can switch
