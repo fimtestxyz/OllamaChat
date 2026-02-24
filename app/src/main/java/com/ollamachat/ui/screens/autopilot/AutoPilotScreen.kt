@@ -1,6 +1,7 @@
 package com.ollamachat.ui.screens.autopilot
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,9 +11,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,6 +45,8 @@ fun AutoPilotScreen(
 
     // State for the confirmation dialog
     var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
+    val templateSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showTemplateEditor by remember { mutableStateOf(false) }
 
     // Show confirmation dialog when a session is marked for deletion
     if (sessionToDelete != null) {
@@ -160,6 +165,15 @@ fun AutoPilotScreen(
                             Icon(
                                 imageVector = Icons.Filled.IosShare,
                                 contentDescription = "Export as Markdown"
+                            )
+                        }
+                        IconButton(onClick = {
+                            Toast.makeText(context, "Autopilot settings", Toast.LENGTH_SHORT).show()
+                            showTemplateEditor = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Edit prompt templates"
                             )
                         }
                     }
@@ -293,58 +307,6 @@ fun AutoPilotScreen(
                                     .padding(top = 4.dp)
                             )
                         }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Prompt templates",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            TextButton(onClick = viewModel::togglePromptEditor) {
-                                Text(if (uiState.isPromptEditorExpanded) "Hide" else "Edit")
-                            }
-                        }
-
-                        AnimatedVisibility(visible = uiState.isPromptEditorExpanded) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "Placeholders: {topic} inserts the current topic; {lastAnswer} inserts the previous answer.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                OutlinedTextField(
-                                    value = uiState.initialPromptTemplate,
-                                    onValueChange = viewModel::onInitialPromptTemplateChange,
-                                    label = { Text("Initial question template") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 4,
-                                    maxLines = 8
-                                )
-
-                                OutlinedTextField(
-                                    value = uiState.nextPromptTemplate,
-                                    onValueChange = viewModel::onNextPromptTemplateChange,
-                                    label = { Text("Next question template") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 4,
-                                    maxLines = 10
-                                )
-
-                                OutlinedButton(
-                                    onClick = viewModel::restorePromptTemplates,
-                                    modifier = Modifier.align(Alignment.End)
-                                ) {
-                                    Text("Restore defaults")
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -377,8 +339,139 @@ fun AutoPilotScreen(
                 }
             }
         }
+
+        if (showTemplateEditor) {
+            ModalBottomSheet(
+                onDismissRequest = { showTemplateEditor = false },
+                sheetState = templateSheetState,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val timeoutText = remember { mutableStateOf(uiState.autopilotTimeoutSeconds.toString()) }
+                    Text(
+                        text = "Autopilot settings",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Placeholders: {topic} inserts the current topic; {lastAnswer} inserts the previous answer.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = timeoutText.value,
+                        onValueChange = { text ->
+                            val sanitized = text.filter { it.isDigit() }
+                            timeoutText.value = sanitized
+                            val seconds = sanitized.toIntOrNull() ?: uiState.autopilotTimeoutSeconds
+                            if (seconds != uiState.autopilotTimeoutSeconds) {
+                                viewModel.onAutopilotTimeoutChange(seconds)
+                            }
+                        },
+                        label = { Text("Autopilot timeout (seconds)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = uiState.initialPromptTemplate,
+                        onValueChange = viewModel::onInitialPromptTemplateChange,
+                        label = { Text("Initial question template") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 8
+                    )
+                    OutlinedTextField(
+                        value = uiState.nextPromptTemplate,
+                        onValueChange = viewModel::onNextPromptTemplateChange,
+                        label = { Text("Next question template") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 10
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.restorePromptTemplates()
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Restore defaults")
+                    }
+                }
+            }
+        }
+
+        if (showTemplateEditor) {
+            ModalBottomSheet(
+                onDismissRequest = { showTemplateEditor = false },
+                sheetState = templateSheetState,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Autopilot settings",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val timeoutText = remember { mutableStateOf(uiState.autopilotTimeoutSeconds.toString()) }
+                    OutlinedTextField(
+                        value = timeoutText.value,
+                        onValueChange = { text ->
+                            val sanitized = text.filter { it.isDigit() }
+                            timeoutText.value = sanitized
+                            val seconds = sanitized.toIntOrNull() ?: uiState.autopilotTimeoutSeconds
+                            if (seconds != uiState.autopilotTimeoutSeconds) {
+                                viewModel.onAutopilotTimeoutChange(seconds.coerceAtLeast(1))
+                            }
+                        },
+                        label = { Text("Autopilot timeout (seconds)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Text(
+                        text = "Placeholders: {topic} inserts the current topic; {lastAnswer} inserts the previous answer.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = uiState.initialPromptTemplate,
+                        onValueChange = viewModel::onInitialPromptTemplateChange,
+                        label = { Text("Initial question template") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 8
+                    )
+                    OutlinedTextField(
+                        value = uiState.nextPromptTemplate,
+                        onValueChange = viewModel::onNextPromptTemplateChange,
+                        label = { Text("Next question template") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 10
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.restorePromptTemplates()
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Restore defaults")
+                    }
+                }
+            }
+        }
     }
 }
+
 
 @Composable
 fun AutoPilotTurnItem(

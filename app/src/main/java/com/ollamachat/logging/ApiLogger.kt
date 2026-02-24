@@ -17,6 +17,10 @@ object ApiLogger {
         }
     }
 
+    fun remove(entryId: String) {
+        _logs.update { current -> current.filterNot { it.id == entryId } }
+    }
+
     fun clear() {
         _logs.value = emptyList()
     }

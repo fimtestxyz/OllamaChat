@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ollamachat.domain.model.ConnectionResult
+import com.ollamachat.ui.components.ConnectionStatusIndicator
 import com.ollamachat.ui.theme.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +65,11 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ConnectionStatusIndicator(modifier = Modifier.padding(start = 8.dp))
+                    }
+                },
                 title = {
                     Text(
                         text = "Settings",

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ollamachat.ui.components.ChatBubble
+import com.ollamachat.ui.components.ConnectionStatusIndicator
 import com.ollamachat.ui.components.LoadingIndicator
 import com.ollamachat.ui.components.MessageInput
 
@@ -157,11 +158,14 @@ fun ChatScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ConnectionStatusIndicator(modifier = Modifier.padding(start = 8.dp))
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
                     }
                 },
                 actions = {

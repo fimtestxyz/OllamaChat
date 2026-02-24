@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.ollamachat.data.local.PreferencesManager
 import com.ollamachat.domain.model.ConnectionResult
 import com.ollamachat.domain.repository.ModelRepository
+import com.ollamachat.service.ConnectionStatusTracker
 import com.ollamachat.domain.usecase.GetInstalledModelsUseCase
 import com.ollamachat.domain.usecase.TestConnectionUseCase
 import com.ollamachat.ui.theme.AppTheme
@@ -44,7 +45,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesManager: PreferencesManager,
     private val testConnectionUseCase: TestConnectionUseCase,
     private val getInstalledModelsUseCase: GetInstalledModelsUseCase,
-    private val modelRepository: ModelRepository
+    private val modelRepository: ModelRepository,
+    private val connectionStatusTracker: ConnectionStatusTracker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -132,6 +134,7 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isTesting = true)
 
             val result = testConnectionUseCase()
+            connectionStatusTracker.updateStatus(result)
 
             _uiState.value = _uiState.value.copy(
                 isTesting = false,
@@ -145,6 +148,7 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isTesting = true, isLoadingModels = true)
 
             val result = testConnectionUseCase()
+            connectionStatusTracker.updateStatus(result)
 
             _uiState.value = _uiState.value.copy(
                 isTesting = false,

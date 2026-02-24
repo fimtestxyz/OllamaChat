@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
@@ -42,6 +43,7 @@ class PreferencesManager @Inject constructor(
         private val KEY_SYSTEM_PROMPTS_YAML = stringPreferencesKey("system_prompts_yaml")
         private val KEY_AUTOPILOT_INITIAL_PROMPT = stringPreferencesKey("autopilot_initial_prompt")
         private val KEY_AUTOPILOT_NEXT_PROMPT = stringPreferencesKey("autopilot_next_prompt")
+        private val KEY_AUTOPILOT_TIMEOUT_SECONDS = intPreferencesKey("autopilot_timeout_seconds")
 
         private const val DEFAULT_SERVER_URL = "http://localhost:11434"
         private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
@@ -91,6 +93,10 @@ class PreferencesManager @Inject constructor(
 
     val autopilotNextPrompt: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_AUTOPILOT_NEXT_PROMPT] ?: AutoPilotPromptTemplates.DEFAULT.nextPrompt
+    }
+
+    val autopilotTimeoutSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTOPILOT_TIMEOUT_SECONDS] ?: 90
     }
 
     val theme: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -158,6 +164,12 @@ class PreferencesManager @Inject constructor(
     suspend fun saveAutopilotNextPrompt(prompt: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTOPILOT_NEXT_PROMPT] = prompt
+        }
+    }
+
+    suspend fun saveAutopilotTimeout(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTOPILOT_TIMEOUT_SECONDS] = seconds
         }
     }
 

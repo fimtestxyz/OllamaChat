@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ollamachat.domain.model.ConnectionResult
+import com.ollamachat.ui.components.ConnectionStatusIndicator
 import com.ollamachat.ui.components.ModelCard
 import com.ollamachat.ui.components.PullableModelCard
 
@@ -48,6 +50,11 @@ fun ModelsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ConnectionStatusIndicator(modifier = Modifier.padding(start = 8.dp))
+                    }
+                },
                 title = {
                     Text(
                         text = "Models",

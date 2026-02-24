@@ -1,5 +1,6 @@
 package com.ollamachat.ui.screens.autopilot
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ollamachat.autopilot.AutoPilotPromptTemplates
@@ -9,11 +10,14 @@ import com.ollamachat.domain.model.Message
 import com.ollamachat.domain.model.MessageRole
 import com.ollamachat.domain.repository.ChatRepository
 import com.ollamachat.domain.usecase.GetInstalledModelsUseCase
+import com.ollamachat.domain.usecase.SendMessageUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -45,6 +49,7 @@ data class AutoPilotUiState(
     // Settings
     val initialPromptTemplate: String = AutoPilotPromptTemplates.DEFAULT.initialPrompt,
     val nextPromptTemplate: String = AutoPilotPromptTemplates.DEFAULT.nextPrompt,
+    val autopilotTimeoutSeconds: Int = 90,
     val isPromptEditorExpanded: Boolean = false,
     val maxSteps: Int = 12
 )
@@ -53,7 +58,8 @@ data class AutoPilotUiState(
 class AutoPilotViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val preferencesManager: PreferencesManager,
-    private val getInstalledModelsUseCase: GetInstalledModelsUseCase
+    private val getInstalledModelsUseCase: GetInstalledModelsUseCase,
+    private val sendMessageUseCase: SendMessageUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AutoPilotUiState())
@@ -89,6 +95,12 @@ class AutoPilotViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.autopilotNextPrompt.collect { prompt ->
                 _uiState.value = _uiState.value.copy(nextPromptTemplate = prompt)
+            }
+        }
+
+        viewModelScope.launch {
+            preferencesManager.autopilotTimeoutSeconds.collect { timeout ->
+                _uiState.value = _uiState.value.copy(autopilotTimeoutSeconds = timeout)
             }
         }
     }
@@ -138,6 +150,13 @@ class AutoPilotViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(nextPromptTemplate = text)
         viewModelScope.launch {
             preferencesManager.saveAutopilotNextPrompt(text)
+        }
+    }
+
+    fun onAutopilotTimeoutChange(seconds: Int) {
+        _uiState.value = _uiState.value.copy(autopilotTimeoutSeconds = seconds)
+        viewModelScope.launch {
+            preferencesManager.saveAutopilotTimeout(seconds)
         }
     }
 
@@ -231,7 +250,20 @@ class AutoPilotViewModel @Inject constructor(
             val sessionId = state.currentSessionId ?: break
 
             val startedAt = System.currentTimeMillis()
-            val modelResponse = askModel(nextQuestion)
+            val placeholderTurn = AutoPilotTurn(
+                question = nextQuestion,
+                answer = "",
+                followUpQuestion = "",
+                startedAtMs = startedAt,
+                finishedAtMs = startedAt
+            )
+
+            _uiState.value = state.copy(
+                turns = state.turns + placeholderTurn
+            )
+            val stateWithPlaceholder = _uiState.value
+
+            val modelResponse = askModel(nextQuestion, stateWithPlaceholder.autopilotTimeoutSeconds)
             val finishedAt = System.currentTimeMillis()
 
             val parsed = parseModelResponse(modelResponse)
@@ -243,16 +275,16 @@ class AutoPilotViewModel @Inject constructor(
                 )
             }
 
-            val currentTurns = state.turns + AutoPilotTurn(
-                question = nextQuestion,
+            val updatedTurn = placeholderTurn.copy(
                 answer = parsed.answer,
                 followUpQuestion = followUpQuestion,
-                startedAtMs = startedAt,
                 finishedAtMs = finishedAt
             )
 
-            _uiState.value = state.copy(
-                turns = currentTurns,
+            val updatedTurns = stateWithPlaceholder.turns.dropLast(1) + updatedTurn
+
+            _uiState.value = stateWithPlaceholder.copy(
+                turns = updatedTurns,
                 currentStep = step + 1
             )
 
@@ -307,24 +339,40 @@ class AutoPilotViewModel @Inject constructor(
         return ParsedModelResponse(answer, followUp)
     }
 
-    private suspend fun askModel(prompt: String): String {
-        val model = _uiState.value.modelName
+    private suspend fun askModel(prompt: String, timeoutSeconds: Int): String {
+        val state = _uiState.value
+        val sessionId = state.currentSessionId ?: throw IllegalStateException("No session")
+        val session = chatRepository.getSession(sessionId) ?: throw IllegalStateException("Session not found")
+        val model = state.modelName.ifBlank { "llama3.2:latest" }
+        
+        Log.d("AutoPilot", "Asking model: $model, prompt length: ${prompt.length}")
 
-        val messages = listOf(
-            Message(
-                role = MessageRole.USER,
-                content = prompt
-            )
-        )
-
-        val flow = chatRepository.sendMessage(model, messages, null)
+        val flow = sendMessageUseCase(session, prompt)
         var resultText = ""
+        var error: Throwable? = null
 
-        flow.collect { result ->
-            result.fold(
-                onSuccess = { text -> resultText = text },
-                onFailure = { e -> throw e }
-            )
+        val collected = withTimeoutOrNull(timeoutSeconds * 1000L) {
+            flow.collect { result ->
+                result.fold(
+                    onSuccess = { text -> 
+                        Log.d("AutoPilot", "Got response, length: ${text.length}")
+                        resultText = text 
+                    },
+                    onFailure = { e -> 
+                        Log.e("AutoPilot", "Error in flow", e)
+                        error = e 
+                    }
+                )
+            }
+        }
+
+        if (collected == null) {
+            Log.e("AutoPilot", "Ollama request timed out")
+            throw CancellationException("Ollama request timed out after ${timeoutSeconds}s")
+        }
+
+        if (error != null) {
+            throw error
         }
 
         return resultText

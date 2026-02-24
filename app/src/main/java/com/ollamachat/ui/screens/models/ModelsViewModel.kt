@@ -8,6 +8,7 @@ import com.ollamachat.domain.usecase.DeleteModelUseCase
 import com.ollamachat.domain.usecase.GetInstalledModelsUseCase
 import com.ollamachat.domain.usecase.PullModelUseCase
 import com.ollamachat.domain.usecase.TestConnectionUseCase
+import com.ollamachat.service.ConnectionStatusTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +33,8 @@ class ModelsViewModel @Inject constructor(
     private val getInstalledModelsUseCase: GetInstalledModelsUseCase,
     private val pullModelUseCase: PullModelUseCase,
     private val deleteModelUseCase: DeleteModelUseCase,
-    private val testConnectionUseCase: TestConnectionUseCase
+    private val testConnectionUseCase: TestConnectionUseCase,
+    private val connectionStatusTracker: ConnectionStatusTracker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModelsUiState())
@@ -65,6 +67,7 @@ class ModelsViewModel @Inject constructor(
     fun testConnection() {
         viewModelScope.launch {
             val result = testConnectionUseCase()
+            connectionStatusTracker.updateStatus(result)
             _uiState.value = _uiState.value.copy(connectionStatus = result)
         }
     }

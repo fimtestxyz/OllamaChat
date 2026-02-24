@@ -7,6 +7,7 @@ import com.ollamachat.data.local.ChatDatabase
 import com.ollamachat.data.local.PreferencesManager
 import com.ollamachat.data.remote.ApiLoggingInterceptor
 import com.ollamachat.data.remote.OllamaApi
+import com.ollamachat.service.ConnectionStatusTracker
 import com.ollamachat.data.repository.ChatRepositoryImpl
 import com.ollamachat.data.repository.ModelRepositoryImpl
 import com.ollamachat.domain.repository.ChatRepository
@@ -109,6 +110,10 @@ object AppModule {
         @ApplicationContext context: Context,
         gson: Gson
     ): ChatDatabase = ChatDatabase(context, gson)
+
+    @Provides
+    @Singleton
+    fun provideConnectionStatusTracker(): ConnectionStatusTracker = ConnectionStatusTracker()
 }
 
 @Module
