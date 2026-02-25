@@ -18,7 +18,7 @@ data class SearchEntry(
 @Singleton
 class SearchRepository @Inject constructor(
     private val httpClient: OkHttpClient,
-    private val webViewClient: WebViewSearchClient      
+    private val webViewClient: WebViewSearchClient      // ← NEW
 ) {
     private val converter by lazy { FlexmarkHtmlConverter.builder().build() }
 

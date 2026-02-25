@@ -24,13 +24,16 @@ data class SearchResult(
 data class SearchUiState(
     val query: String = "",
     val results: List<SearchResult> = emptyList(),
-    val isSearching: Boolean = false
+    val isSearching: Boolean = false,
+    val hasSearched: Boolean = false,
+    val resultLimit: Int = 6            // user-configurable top-N
 )
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val repository: SearchRepository
 ) : ViewModel() {
+
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
@@ -38,34 +41,57 @@ class SearchViewModel @Inject constructor(
         _state.update { it.copy(query = query) }
     }
 
+    fun onResultLimitChange(limit: Int) {
+        _state.update { it.copy(resultLimit = limit) }
+    }
+
     fun search(keyword: String = _state.value.query) {
         if (keyword.isBlank()) return
+        val limit = _state.value.resultLimit
         viewModelScope.launch {
-            _state.update { it.copy(isSearching = true, results = emptyList()) }
+            _state.update { it.copy(isSearching = true, results = emptyList(), hasSearched = false) }
             try {
-                val entries = repository.searchGoogle(keyword, limit = 5)
+                val entries = repository.searchGoogle(keyword, limit = limit)
                 val initial = entries.map { entry ->
                     SearchResult(url = entry.url, title = entry.title, snippet = entry.snippet)
                 }
-                _state.update { it.copy(results = initial) }
+                _state.update { it.copy(results = initial, hasSearched = true) }
+
                 entries.forEachIndexed { index, entry ->
                     try {
                         val markdown = repository.convertUrlToMarkdown(entry.url)
                         _state.update { state ->
                             val next = state.results.toMutableList()
-                            next[index] = next[index].copy(markdown = markdown, isLoading = false)
+                            if (index < next.size) {
+                                next[index] = next[index].copy(markdown = markdown, isLoading = false)
+                            }
                             state.copy(results = next)
                         }
                     } catch (e: Exception) {
                         _state.update { state ->
                             val next = state.results.toMutableList()
-                            next[index] = next[index].copy(error = e.message, isLoading = false)
+                            if (index < next.size) {
+                                next[index] = next[index].copy(error = e.message, isLoading = false)
+                            }
                             state.copy(results = next)
                         }
                     }
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(results = listOf(SearchResult(url = "", title = "Search Error", snippet = null, markdown = null, isLoading = false, error = e.message ?: "Unknown error"))) }
+                _state.update {
+                    it.copy(
+                        hasSearched = true,
+                        results = listOf(
+                            SearchResult(
+                                url = "",
+                                title = "Search Error",
+                                snippet = null,
+                                isLoading = false,
+                                error = e.message ?: "Unknown error"
+                            )
+                        )
+                    )
+                }
             } finally {
                 _state.update { it.copy(isSearching = false) }
             }
