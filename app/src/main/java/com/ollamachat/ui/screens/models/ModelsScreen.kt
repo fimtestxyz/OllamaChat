@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
@@ -119,6 +120,7 @@ fun ModelsScreen(
                                     value = uiState.customModelName,
                                     onValueChange = { viewModel.onCustomModelNameChange(it) },
                                     modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
                                     label = { Text("e.g. qwen3:latest, glm-4.6:cloud") },
                                     singleLine = true
                                 )

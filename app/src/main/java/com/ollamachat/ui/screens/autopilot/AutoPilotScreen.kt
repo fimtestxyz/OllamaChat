@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -101,6 +102,7 @@ fun AutoPilotScreen(
                 OutlinedTextField(
                     value = uiState.sessionSearchQuery,
                     onValueChange = viewModel::onSessionSearchQueryChange,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
@@ -230,6 +232,7 @@ fun AutoPilotScreen(
                             label = { Text("Topic") },
                             placeholder = { Text("e.g. Scraping strategy for e-commerce price monitoring") },
                             modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
                             enabled = !uiState.isTopicLocked,
                             colors = OutlinedTextFieldDefaults.colors(
                                 disabledTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -248,6 +251,7 @@ fun AutoPilotScreen(
                                     .fillMaxWidth()
                                     .clickable { viewModel.toggleModelDropdown() },
                                 readOnly = true,
+                                shape = RoundedCornerShape(14.dp),
                                 trailingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.ArrowDropDown,
@@ -305,6 +309,7 @@ fun AutoPilotScreen(
                             onValueChange = viewModel::onMaxStepsChange,
                             label = { Text("Max steps") },
                             modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
                             singleLine = true
                         )
 
@@ -397,6 +402,7 @@ fun AutoPilotScreen(
                             }
                         },
                         label = { Text("Autopilot timeout (seconds)") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -404,6 +410,7 @@ fun AutoPilotScreen(
                         value = uiState.initialPromptTemplate,
                         onValueChange = viewModel::onInitialPromptTemplateChange,
                         label = { Text("Initial question template") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 4,
                         maxLines = 8
@@ -412,6 +419,7 @@ fun AutoPilotScreen(
                         value = uiState.nextPromptTemplate,
                         onValueChange = viewModel::onNextPromptTemplateChange,
                         label = { Text("Next question template") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 4,
                         maxLines = 10
@@ -457,6 +465,7 @@ fun AutoPilotScreen(
                             }
                         },
                         label = { Text("Autopilot timeout (seconds)") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -477,6 +486,7 @@ fun AutoPilotScreen(
                         value = uiState.nextPromptTemplate,
                         onValueChange = viewModel::onNextPromptTemplateChange,
                         label = { Text("Next question template") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 4,
                         maxLines = 10

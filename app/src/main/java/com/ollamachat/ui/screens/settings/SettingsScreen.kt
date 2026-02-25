@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -108,6 +109,7 @@ fun SettingsScreen(
                     onValueChange = viewModel::onServerUrlChange,
                     label = { Text("Ollama Server URL") },
                     placeholder = { Text("http://localhost:11434") },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     leadingIcon = {
@@ -155,6 +157,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .clickable { viewModel.toggleModelDropdown() },
                         readOnly = true,
+                        shape = RoundedCornerShape(14.dp),
                         trailingIcon = {
                             Row {
                                 if (uiState.availableModels.isNotEmpty()) {
@@ -264,6 +267,7 @@ fun SettingsScreen(
                         value = getThemeDisplayName(uiState.selectedTheme),
                         onValueChange = {},
                         label = { Text("Theme") },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.toggleThemeDropdown() },
@@ -357,6 +361,7 @@ fun SettingsScreen(
                                 ?: "Custom / None",
                             onValueChange = {},
                             label = { Text("Profile") },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.toggleProfileDropdown() },
@@ -420,6 +425,7 @@ fun SettingsScreen(
                     value = uiState.systemPrompt,
                     onValueChange = viewModel::onSystemPromptChange,
                     label = { Text("System Prompt") },
+                    shape = RoundedCornerShape(14.dp),
                     placeholder = { Text("You are a helpful AI assistant.") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
@@ -440,6 +446,7 @@ fun SettingsScreen(
                     value = uiState.systemPromptsYaml,
                     onValueChange = viewModel::onSystemPromptsYamlChange,
                     label = { Text("Profiles YAML") },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(300.dp),
