@@ -13,6 +13,8 @@ datastore = "1.1.1"
 navigationCompose = "2.8.1"
 coil = "2.6.0"
 ksp = "2.0.0-1.0.21"
+jsoup = "1.16.1"
+flexmarkAll = "0.62.2"
 gson = "2.10.1"
 junit = "4.13.2"
 junitVersion = "1.2.1"
@@ -39,6 +41,8 @@ androidx-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit
 androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-material = { group = "androidx.compose.material", name = "material" }
 androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+flexmark = { group = "com.vladsch.flexmark", name = "flexmark-all", version.ref = "flexmarkAll" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

@@ -52,6 +52,13 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/LICENSE-LGPL-3.txt"
+            excludes += "META-INF/LICENSE-LGPL-2.1.txt"
+            excludes += "META-INF/LICENSE-W3C-TEST"
+            excludes += "META-INF/DEPENDENCIES"
+            pickFirsts += "META-INF/LICENSE-LGPL-3.txt"
+            pickFirsts += "META-INF/LICENSE-LGPL-2.1.txt"
+            pickFirsts += "META-INF/LICENSE-W3C-TEST"
         }
     }
 
@@ -85,6 +92,8 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
+    implementation(libs.flexmark)
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
 
