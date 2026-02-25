@@ -20,6 +20,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,11 +109,25 @@ val bottomNavItems = listOf(
 
 @Composable
 fun OllamaChatNavigation(
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    sharedUrl: String? = null,
+    onUrlHandled: () -> Unit = {}
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = currentDestination?.route in bottomNavItems.map { it.route }
+
+    LaunchedEffect(sharedUrl) {
+        if (sharedUrl != null) {
+            navController.navigate(Screen.UrlConverter.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -170,7 +185,10 @@ fun OllamaChatNavigation(
             }
 
             composable(Screen.UrlConverter.route) {
-                UrlConverterScreen()
+                UrlConverterScreen(
+                    sharedUrl = sharedUrl,
+                    onUrlHandled = onUrlHandled
+                )
             }
 
             composable(Screen.Settings.route) {

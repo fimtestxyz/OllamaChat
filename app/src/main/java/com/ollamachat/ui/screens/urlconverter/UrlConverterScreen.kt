@@ -5,11 +5,16 @@ import android.content.Intent
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,25 +24,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,12 +59,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,8 +86,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -89,10 +106,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.gson.Gson
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter
 import kotlinx.coroutines.CoroutineScope
@@ -122,11 +142,25 @@ private val viewportOptions = listOf("Mobile", "Tablet", "Desktop")
 private val STRUCTURAL_TAGS = setOf("html", "head", "body")
 private val timestampFmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
 
+// ── Apple Style Colors ────────────────────────────────────────────────────────
+private object AppleColors {
+    val Background = Color(0xFFF2F2F7)
+    val InputBackground = Color(0xFFE3E3E8)
+    val Accent = Color(0xFF007AFF)
+    val Error = Color(0xFFFF3B30)
+    val Surface = Color.White
+    val TextPrimary = Color(0xFF1C1C1E)
+    val TextSecondary = Color(0xFF8E8E93)
+}
+
 // ── Screen ────────────────────────────────────────────────────────────────────
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UrlConverterScreen(
-    onInsertIntoChat: (String) -> Unit = {}
+    sharedUrl: String? = null,
+    onUrlHandled: () -> Unit = {},
+    onInsertIntoChat: (String) -> Unit = {},
+    viewModel: UrlConverterViewModel = hiltViewModel()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -135,22 +169,27 @@ fun UrlConverterScreen(
     val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
+    var urlInput by remember { mutableStateOf("") }
+    var batchInput by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    
+    val history = viewModel.history
+    val batchQueue = viewModel.batchQueue
+    
+    val cleanContent by viewModel.cleanContent.collectAsState()
+    val removeImages by viewModel.removeImages.collectAsState()
+    val removeLinks by viewModel.removeLinks.collectAsState()
+    val waitSeconds by viewModel.waitSeconds.collectAsState()
+    val viewport by viewModel.viewport.collectAsState()
+    val includeTags by viewModel.includeTags.collectAsState()
+    val excludeTags by viewModel.excludeTags.collectAsState()
+
     var showSettings by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf("") }
-    var cleanContent by remember { mutableStateOf(true) }
-    var removeImages by remember { mutableStateOf(false) }
-    var removeLinks by remember { mutableStateOf(false) }
-    var waitSeconds by remember { mutableStateOf(2f) }
-    var viewport by remember { mutableStateOf(viewportOptions.first()) }
-    var includeTags by remember { mutableStateOf("article,main,section") }
-    var excludeTags by remember { mutableStateOf("nav,footer,aside") }
     var preview by remember { mutableStateOf("") }
     var isConverting by remember { mutableStateOf(false) }
+    var batchIsRunning by remember { mutableStateOf(false) }
     var showViewportDropdown by remember { mutableStateOf(false) }
-
-    // Session history — in-memory, survives recompositions within the session
-    val history = remember { mutableStateListOf<UrlFetchRecord>() }
 
     val previewScrollState = rememberScrollState()
     val context = LocalContext.current
@@ -165,6 +204,42 @@ fun UrlConverterScreen(
         if (preview.isBlank()) 0 else preview.trim().split("\\s+".toRegex()).size
     }
 
+    // Handle incoming shared URL
+    LaunchedEffect(sharedUrl) {
+        if (sharedUrl != null && sharedUrl != urlInput) {
+            urlInput = sharedUrl
+            selectedTab = 0 // Switch to Single tab
+            onUrlHandled()
+            
+            // Auto-trigger fetch for shared URL
+            if (sharedUrl.startsWith("http")) {
+                performSingleFetch(
+                    context = context,
+                    url = sharedUrl,
+                    htmlConverter = htmlConverter,
+                    apiGson = apiGson,
+                    cleanContent = cleanContent,
+                    includeTags = includeTags,
+                    excludeTags = excludeTags,
+                    waitSeconds = waitSeconds,
+                    onStart = { 
+                        isConverting = true 
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                    },
+                    onSuccess = { markdown ->
+                        preview = markdown
+                        history.add(0, UrlFetchRecord(UUID.randomUUID().toString(), sharedUrl, markdown, System.currentTimeMillis()))
+                        onInsertIntoChat(markdown)
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Failed to fetch")
+                    },
+                    onComplete = { isConverting = false }
+                )
+            }
+        }
+    }
+
     // ── History drawer ─────────────────────────────────────────────────────
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -172,7 +247,8 @@ fun UrlConverterScreen(
             ModalDrawerSheet(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(320.dp)
+                    .width(320.dp),
+                drawerContainerColor = AppleColors.Background
             ) {
                 // Drawer header
                 Row(
@@ -189,23 +265,24 @@ fun UrlConverterScreen(
                         Icon(
                             imageVector = Icons.Filled.History,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = AppleColors.Accent,
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
                             "History",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold,
+                            color = AppleColors.TextPrimary
                         )
                         if (history.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primaryContainer
+                                color = AppleColors.Accent.copy(alpha = 0.1f)
                             ) {
                                 Text(
                                     "${history.size}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = AppleColors.Accent,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
@@ -216,13 +293,13 @@ fun UrlConverterScreen(
                             Icon(
                                 imageVector = Icons.Filled.DeleteSweep,
                                 contentDescription = "Clear all",
-                                tint = MaterialTheme.colorScheme.error
+                                tint = AppleColors.Error
                             )
                         }
                     }
                 }
 
-                Divider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 0.5.dp, color = AppleColors.TextSecondary.copy(alpha = 0.2f))
 
                 if (history.isEmpty()) {
                     Box(
@@ -239,17 +316,12 @@ fun UrlConverterScreen(
                                 imageVector = Icons.Filled.History,
                                 contentDescription = null,
                                 modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.outlineVariant
+                                tint = AppleColors.TextSecondary.copy(alpha = 0.3f)
                             )
                             Text(
                                 "No history yet",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "Fetched pages will appear here",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = AppleColors.TextSecondary
                             )
                         }
                     }
@@ -263,7 +335,8 @@ fun UrlConverterScreen(
                                 record = record,
                                 onSelect = {
                                     preview = record.markdown
-                                    url = record.url
+                                    urlInput = record.url
+                                    selectedTab = 0
                                     scope.launch { drawerState.close() }
                                 },
                                 onDelete = { history.removeAt(index) },
@@ -272,10 +345,10 @@ fun UrlConverterScreen(
                                 }
                             )
                             if (index < history.lastIndex) {
-                                Divider(
+                                HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
+                                    color = AppleColors.TextSecondary.copy(alpha = 0.1f)
                                 )
                             }
                         }
@@ -290,290 +363,253 @@ fun UrlConverterScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            "URL to Markdown",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
+                            "Converter",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AppleColors.TextPrimary
                         )
                     },
-                    actions = {
+                    navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Box {
                                 Icon(
                                     imageVector = Icons.Filled.History,
                                     contentDescription = "History",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = AppleColors.Accent
                                 )
                                 if (history.isNotEmpty()) {
                                     Surface(
                                         modifier = Modifier
                                             .size(8.dp)
-                                            .align(Alignment.TopEnd),
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.primary
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 2.dp, y = (-2).dp),
+                                        shape = CircleShape,
+                                        color = AppleColors.Error,
+                                        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White)
                                     ) {}
                                 }
                             }
                         }
+                    },
+                    actions = {
                         IconButton(onClick = { showSettings = true }) {
                             Icon(
                                 imageVector = Icons.Filled.Settings,
                                 contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = AppleColors.TextSecondary
                             )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.White.copy(alpha = 0.95f)
                     )
                 )
             },
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            containerColor = AppleColors.Background
         ) { innerPadding ->
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-
-                // ── Clearable URL input ────────────────────────────────────
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Webpage URL") },
-                    placeholder = { Text("https://example.com/article") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Link,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = {
-                        if (url.isNotEmpty()) {
-                            IconButton(onClick = { url = "" }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Clear URL",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // ── Fetch button ───────────────────────────────────────────
-                Button(
-                    onClick = {
-                        scope.launch {
-                            isConverting = true
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            runCatching {
-                                fetchMarkdown(
-                                    context = context,
-                                    converter = htmlConverter,
-                                    gson = apiGson,
-                                    url = url,
-                                    clean = cleanContent,
-                                    includeTags = includeTags,
-                                    excludeTags = excludeTags,
-                                    waitSeconds = waitSeconds
-                                )
-                            }.onSuccess { markdown ->
-                                preview = markdown
-                                history.add(
-                                    0, // newest first
-                                    UrlFetchRecord(
-                                        id = UUID.randomUUID().toString(),
-                                        url = url,
-                                        markdown = markdown,
-                                        timestamp = System.currentTimeMillis()
-                                    )
-                                )
-                                onInsertIntoChat(markdown)
-                            }.onFailure { error ->
-                                snackbarHostState.showSnackbar(error.message ?: "Failed to fetch")
-                            }
-                            isConverting = false
-                        }
-                    },
+                // ── iOS Style Segmented Control ──────────────────────────────
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    enabled = url.isNotBlank() && !isConverting,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AppleColors.InputBackground),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    if (isConverting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Fetching\u2026", fontWeight = FontWeight.Medium)
-                    } else {
-                        Text("Fetch & Convert", fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                    }
-                }
-
-                // ── Progress bar ───────────────────────────────────────────
-                AnimatedVisibility(visible = isConverting) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(50))
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = if (selectedTab == 0) 2.dp else (1.dp + (360.dp / 2)) // Rough estimate
                     )
-                }
-
-                // ── Result card ────────────────────────────────────────────
-                AnimatedVisibility(
-                    visible = preview.isNotEmpty(),
-                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 4 }),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Card(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        "Markdown",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    if (wordCount > 0) {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.secondaryContainer
-                                        ) {
-                                            Text(
-                                                "$wordCount words",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(
-                                                    horizontal = 8.dp, vertical = 3.dp
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                                Row {
-                                    IconButton(onClick = {
-                                        clipboardManager.setText(AnnotatedString(preview))
-                                    }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.ContentCopy,
-                                            contentDescription = "Copy to clipboard",
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, preview)
-                                        }
-                                        context.startActivity(
-                                            Intent.createChooser(intent, "Share Markdown")
-                                        )
-                                    }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Share,
-                                            contentDescription = "Share",
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-
-                            Divider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-
-                            SelectionContainer {
-                                Text(
-                                    text = annotatedMarkdown,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .verticalScroll(previewScrollState)
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    lineHeight = 22.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // ── Empty state ────────────────────────────────────────────
-                if (preview.isEmpty() && !isConverting) {
+                    
+                    // Sliding background for selected tab
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .padding(2.dp)
+                            .offset(x = if (selectedTab == 0) 0.dp else (160.dp)) // Better estimate
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .zIndex(1f)
+                    )
+
+                    Row(modifier = Modifier.fillMaxSize().zIndex(2f)) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { selectedTab = 0 },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .background(
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        shape = RoundedCornerShape(20.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Link,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(36.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                             Text(
-                                text = "Enter a URL and tap Fetch",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "The page will be converted to clean Markdown",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                "Single",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selectedTab == 0) AppleColors.TextPrimary else AppleColors.TextSecondary
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { selectedTab = 1 },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Batch",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selectedTab == 1) AppleColors.TextPrimary else AppleColors.TextSecondary
+                                )
+                                if (batchQueue.isNotEmpty()) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selectedTab == 1) AppleColors.Accent else AppleColors.TextSecondary.copy(alpha = 0.2f),
+                                        modifier = Modifier.size(16.dp)
+                                    ) {
+                                        Text(
+                                            "${batchQueue.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            textAlign = TextAlign.Center,
+                                            color = if (selectedTab == 1) Color.White else AppleColors.TextSecondary,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(top = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+
+                if (selectedTab == 0) {
+                    SingleConverterView(
+                        urlInput = urlInput,
+                        onUrlChange = { urlInput = it },
+                        preview = preview,
+                        onPreviewChange = { preview = it },
+                        isConverting = isConverting,
+                        onConvertClick = {
+                            scope.launch {
+                                performSingleFetch(
+                                    context = context,
+                                    url = urlInput,
+                                    htmlConverter = htmlConverter,
+                                    apiGson = apiGson,
+                                    cleanContent = cleanContent,
+                                    includeTags = includeTags,
+                                    excludeTags = excludeTags,
+                                    waitSeconds = waitSeconds,
+                                    onStart = { 
+                                        isConverting = true
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                    },
+                                    onSuccess = { markdown ->
+                                        preview = markdown
+                                        history.add(0, UrlFetchRecord(UUID.randomUUID().toString(), urlInput, markdown, System.currentTimeMillis()))
+                                        onInsertIntoChat(markdown)
+                                    },
+                                    onFailure = { error ->
+                                        snackbarHostState.showSnackbar(error.message ?: "Failed to fetch")
+                                    },
+                                    onComplete = { isConverting = false }
+                                )
+                            }
+                        },
+                        annotatedMarkdown = annotatedMarkdown,
+                        wordCount = wordCount,
+                        previewScrollState = previewScrollState,
+                        clipboardManager = clipboardManager,
+                        context = context
+                    )
+                } else {
+                    BatchConverterView(
+                        batchInput = batchInput,
+                        onBatchInputChange = { batchInput = it },
+                        batchQueue = batchQueue,
+                        isRunning = batchIsRunning,
+                        onAddClick = {
+                            val urls = batchInput.lines().map { it.trim() }.filter { it.startsWith("http") }
+                            var addedCount = 0
+                            urls.forEach { url ->
+                                if (batchQueue.none { it.url == url }) {
+                                    batchQueue.add(BatchItem(UUID.randomUUID().toString(), url))
+                                    addedCount++
+                                }
+                            }
+                            batchInput = ""
+                            if (addedCount > 0) {
+                                scope.launch { snackbarHostState.showSnackbar("Added $addedCount URLs to queue") }
+                            }
+                        },
+                        onStartClick = {
+                            scope.launch {
+                                batchIsRunning = true
+                                val pendingItems = batchQueue.filter { it.status == BatchStatus.PENDING || it.status == BatchStatus.FAILED }
+                                for (item in pendingItems) {
+                                    if (!batchIsRunning) break
+                                    
+                                    val index = batchQueue.indexOfFirst { it.id == item.id }
+                                    if (index == -1) continue
+                                    
+                                    batchQueue[index] = batchQueue[index].copy(status = BatchStatus.RUNNING)
+                                    
+                                    runCatching {
+                                        fetchMarkdown(
+                                            context = context,
+                                            converter = htmlConverter,
+                                            gson = apiGson,
+                                            url = item.url,
+                                            clean = cleanContent,
+                                            includeTags = includeTags,
+                                            excludeTags = excludeTags,
+                                            waitSeconds = waitSeconds
+                                        )
+                                    }.onSuccess { markdown ->
+                                        val wCount = markdown.trim().split("\\s+".toRegex()).size
+                                        batchQueue[index] = batchQueue[index].copy(
+                                            status = BatchStatus.SUCCESS,
+                                            result = markdown,
+                                            wordCount = wCount
+                                        )
+                                        history.add(0, UrlFetchRecord(UUID.randomUUID().toString(), item.url, markdown, System.currentTimeMillis()))
+                                    }.onFailure { error ->
+                                        batchQueue[index] = batchQueue[index].copy(
+                                            status = BatchStatus.FAILED,
+                                            error = error.message ?: "Unknown error"
+                                        )
+                                    }
+                                }
+                                batchIsRunning = false
+                            }
+                        },
+                        onStopClick = { batchIsRunning = false },
+                        onClearClick = { batchQueue.clear() },
+                        onRemoveItem = { id -> batchQueue.removeAll { it.id == id } },
+                        onViewItem = { item ->
+                            if (item.result != null) {
+                                preview = item.result!!
+                                urlInput = item.url
+                                selectedTab = 0
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -584,7 +620,8 @@ fun UrlConverterScreen(
         ModalBottomSheet(
             onDismissRequest = { showSettings = false },
             sheetState = settingsSheetState,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            containerColor = AppleColors.Background
         ) {
             Column(
                 modifier = Modifier
@@ -597,176 +634,118 @@ fun UrlConverterScreen(
                 Text(
                     "Settings",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold,
+                    color = AppleColors.TextPrimary
                 )
 
                 Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsToggleRow(
                             label = "Clean content",
                             description = "Remove scripts, styles & metadata",
                             checked = cleanContent,
-                            onCheckedChange = { cleanContent = it }
+                            onCheckedChange = { viewModel.cleanContent.value = it }
                         )
-                        Divider(
+                        HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp),
                             thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            color = AppleColors.TextSecondary.copy(alpha = 0.1f)
                         )
                         SettingsToggleRow(
                             label = "Remove images",
                             description = "Strip all image tags",
                             checked = removeImages,
-                            onCheckedChange = { removeImages = it }
+                            onCheckedChange = { viewModel.removeImages.value = it }
                         )
-                        Divider(
+                        HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp),
                             thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            color = AppleColors.TextSecondary.copy(alpha = 0.1f)
                         )
                         SettingsToggleRow(
                             label = "Remove links",
                             description = "Strip all hyperlinks",
                             checked = removeLinks,
-                            onCheckedChange = { removeLinks = it }
+                            onCheckedChange = { viewModel.removeLinks.value = it }
                         )
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                // Wait time slider
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Wait for JavaScript",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            "Wait for JavaScript",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                "${waitSeconds.toInt()}s",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${waitSeconds.toInt()}s", color = AppleColors.Accent, fontWeight = FontWeight.Bold)
+                                Text("10s", color = AppleColors.TextSecondary)
+                            }
+                            Slider(
+                                value = waitSeconds,
+                                onValueChange = { viewModel.waitSeconds.value = it },
+                                valueRange = 0f..10f,
+                                steps = 9,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = androidx.compose.material3.SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = AppleColors.Accent,
+                                    inactiveTrackColor = AppleColors.InputBackground
+                                )
                             )
                         }
                     }
-                    Slider(
-                        value = waitSeconds,
-                        onValueChange = { waitSeconds = it },
-                        valueRange = 0f..10f,
-                        steps = 9,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "0s",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            "10s",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Tag filters
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Viewport",
+                        "Filters",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
-                    ExposedDropdownMenuBox(
-                        expanded = showViewportDropdown,
-                        onExpandedChange = { showViewportDropdown = !showViewportDropdown },
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        OutlinedTextField(
-                            value = viewport,
-                            onValueChange = {},
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(
-                                    expanded = showViewportDropdown
-                                )
-                            },
-                            readOnly = true,
-                            colors = ExposedDropdownMenuDefaults.textFieldColors(),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .menuAnchor()
-                                .fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = showViewportDropdown,
-                            onDismissRequest = { showViewportDropdown = false }
-                        ) {
-                            viewportOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option) },
-                                    onClick = {
-                                        viewport = option
-                                        showViewportDropdown = false
-                                    }
-                                )
-                            }
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            AppleStyleTextField(
+                                value = includeTags,
+                                onValueChange = { viewModel.includeTags.value = it },
+                                label = "Include tags",
+                                placeholder = "article, main, section"
+                            )
+                            AppleStyleTextField(
+                                value = excludeTags,
+                                onValueChange = { viewModel.excludeTags.value = it },
+                                label = "Exclude tags",
+                                placeholder = "nav, footer, aside"
+                            )
                         }
                     }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Tag Filters",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = includeTags,
-                        onValueChange = { includeTags = it },
-                        label = { Text("Include tags") },
-                        placeholder = { Text("article, main, section") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    OutlinedTextField(
-                        value = excludeTags,
-                        onValueChange = { excludeTags = it },
-                        label = { Text("Exclude tags") },
-                        placeholder = { Text("nav, footer, aside") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
                 }
 
                 Button(
                     onClick = { showSettings = false },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppleColors.Accent)
                 ) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Done", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -776,24 +755,347 @@ fun UrlConverterScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("Clear all history?") },
-            text = { Text("This will permanently remove all ${history.size} fetched records from this session.") },
+            title = { Text("Clear History") },
+            text = { Text("This will permanently remove all fetched records from this session.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        history.clear()
-                        showClearConfirm = false
-                    }
-                ) {
-                    Text("Clear all", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { history.clear(); showClearConfirm = false }) {
+                    Text("Clear All", color = AppleColors.Error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = AppleColors.Accent)
+                }
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(14.dp)
+        )
+    }
+}
+
+// ── Apple Style TextField ────────────────────────────────────────────────────
+@Composable
+private fun AppleStyleTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String,
+    singleLine: Boolean = true,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = AppleColors.TextSecondary, fontWeight = FontWeight.Medium)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder, color = AppleColors.TextSecondary.copy(alpha = 0.5f)) },
+            singleLine = singleLine,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = AppleColors.Background,
+                unfocusedContainerColor = AppleColors.Background,
+                cursorColor = AppleColors.Accent
+            )
+        )
+    }
+}
+
+// ── Single Converter View ──────────────────────────────────────────────────
+@Composable
+fun SingleConverterView(
+    urlInput: String,
+    onUrlChange: (String) -> Unit,
+    preview: String,
+    onPreviewChange: (String) -> Unit,
+    isConverting: Boolean,
+    onConvertClick: () -> Unit,
+    annotatedMarkdown: AnnotatedString,
+    wordCount: Int,
+    previewScrollState: androidx.compose.foundation.ScrollState,
+    clipboardManager: androidx.compose.ui.platform.ClipboardManager,
+    context: android.content.Context
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Input Card
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = onUrlChange,
+                    placeholder = { Text("https://example.com/article", color = AppleColors.TextSecondary.copy(alpha = 0.5f)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = AppleColors.Background,
+                        unfocusedContainerColor = AppleColors.Background,
+                        cursorColor = AppleColors.Accent
+                    ),
+                    leadingIcon = {
+                        Icon(Icons.Filled.Link, contentDescription = null, tint = AppleColors.Accent, modifier = Modifier.size(20.dp))
+                    },
+                    trailingIcon = {
+                        if (urlInput.isNotEmpty()) {
+                            IconButton(onClick = { onUrlChange("") }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp), tint = AppleColors.TextSecondary)
+                            }
+                        }
+                    }
+                )
+
+                Button(
+                    onClick = onConvertClick,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = urlInput.isNotBlank() && !isConverting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppleColors.Accent,
+                        disabledContainerColor = AppleColors.Accent.copy(alpha = 0.3f)
+                    )
+                ) {
+                    if (isConverting) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.5.dp)
+                    } else {
+                        Text("Fetch & Convert", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        )
+        }
+
+        // Result Area
+        AnimatedVisibility(
+            visible = preview.isNotEmpty(),
+            enter = fadeIn() + expandVertically(),
+            modifier = Modifier.weight(1f)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Markdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            if (wordCount > 0) {
+                                Surface(shape = RoundedCornerShape(50), color = AppleColors.Accent.copy(alpha = 0.1f)) {
+                                    Text("$wordCount words", style = MaterialTheme.typography.labelSmall, color = AppleColors.Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(onClick = { clipboardManager.setText(AnnotatedString(preview)) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp), tint = AppleColors.Accent)
+                            }
+                            IconButton(onClick = {
+                                val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, preview) }
+                                context.startActivity(Intent.createChooser(intent, "Share"))
+                            }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.Share, contentDescription = "Share", modifier = Modifier.size(18.dp), tint = AppleColors.Accent)
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = AppleColors.TextSecondary.copy(alpha = 0.1f))
+                    SelectionContainer {
+                        Text(
+                            text = annotatedMarkdown,
+                            modifier = Modifier.fillMaxWidth().verticalScroll(previewScrollState).padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 22.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (preview.isEmpty() && !isConverting) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(48.dp), tint = AppleColors.TextSecondary.copy(alpha = 0.2f))
+                    Text("Enter a URL to begin", color = AppleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+// ── Batch Converter View ──────────────────────────────────────────────────
+@Composable
+fun BatchConverterView(
+    batchInput: String,
+    onBatchInputChange: (String) -> Unit,
+    batchQueue: List<BatchItem>,
+    isRunning: Boolean,
+    onAddClick: () -> Unit,
+    onStartClick: () -> Unit,
+    onStopClick: () -> Unit,
+    onClearClick: () -> Unit,
+    onRemoveItem: (String) -> Unit,
+    onViewItem: (BatchItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = batchInput,
+                    onValueChange = onBatchInputChange,
+                    placeholder = { Text("Paste URLs (one per line)", color = AppleColors.TextSecondary.copy(alpha = 0.5f)) },
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = AppleColors.Background,
+                        unfocusedContainerColor = AppleColors.Background,
+                        cursorColor = AppleColors.Accent
+                    )
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onAddClick,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        enabled = batchInput.isNotBlank() && !isRunning,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppleColors.Accent.copy(alpha = 0.1f),
+                            contentColor = AppleColors.Accent
+                        )
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add", fontWeight = FontWeight.Bold)
+                    }
+                    
+                    Button(
+                        onClick = if (isRunning) onStopClick else onStartClick,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        enabled = batchQueue.any { it.status == BatchStatus.PENDING || it.status == BatchStatus.FAILED } || isRunning,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRunning) AppleColors.Error else AppleColors.Accent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isRunning) "Stop" else "Process All", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Queue (${batchQueue.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (batchQueue.isNotEmpty() && !isRunning) {
+                TextButton(onClick = onClearClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                    Text("Clear All", fontSize = 13.sp, color = AppleColors.Error, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(batchQueue, key = { it.id }) { item ->
+                BatchQueueItem(item, onRemove = { onRemoveItem(item.id) }, onView = { onViewItem(item) })
+            }
+        }
+    }
+}
+
+@Composable
+fun BatchQueueItem(item: BatchItem, onRemove: () -> Unit, onView: () -> Unit) {
+    val statusColor by animateColorAsState(
+        when (item.status) {
+            BatchStatus.SUCCESS -> AppleColors.Accent.copy(alpha = 0.05f)
+            BatchStatus.FAILED -> AppleColors.Error.copy(alpha = 0.05f)
+            BatchStatus.RUNNING -> AppleColors.Accent.copy(alpha = 0.1f)
+            else -> Color.White
+        }
+    )
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = statusColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                when (item.status) {
+                    BatchStatus.PENDING -> Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppleColors.TextSecondary.copy(alpha = 0.4f))
+                    BatchStatus.RUNNING -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppleColors.Accent)
+                    BatchStatus.SUCCESS -> Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF34C759))
+                    BatchStatus.FAILED -> Icon(Icons.Filled.Error, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppleColors.Error)
+                }
+            }
+            
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    color = AppleColors.TextPrimary
+                )
+                if (item.status == BatchStatus.SUCCESS) {
+                    Text("${item.wordCount} words", style = MaterialTheme.typography.labelSmall, color = AppleColors.Accent)
+                } else if (item.status == BatchStatus.FAILED) {
+                    Text(item.error ?: "Failed", style = MaterialTheme.typography.labelSmall, color = AppleColors.Error)
+                }
+            }
+
+            if (item.status == BatchStatus.SUCCESS) {
+                IconButton(onClick = onView, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = "View", modifier = Modifier.size(16.dp), tint = AppleColors.Accent)
+                }
+            }
+            
+            if (item.status != BatchStatus.RUNNING) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Clear, contentDescription = "Remove", modifier = Modifier.size(16.dp), tint = AppleColors.TextSecondary)
+                }
+            }
+        }
     }
 }
 
@@ -812,56 +1114,37 @@ private fun HistoryItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = record.url
-                    .removePrefix("https://")
-                    .removePrefix("http://")
-                    .trimEnd('/'),
+                text = record.url.removePrefix("https://").removePrefix("http://").trimEnd('/'),
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                color = AppleColors.TextPrimary
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = timestampFmt.format(Date(record.timestamp)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppleColors.TextSecondary
                 )
-                Text(
-                    text = "\u00b7",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
+                Text(text = "·", color = AppleColors.TextSecondary)
                 Text(
                     text = "$wordCount words",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppleColors.Accent
                 )
             }
         }
-        IconButton(onClick = onCopy) {
-            Icon(
-                imageVector = Icons.Filled.ContentCopy,
-                contentDescription = "Copy",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp), tint = AppleColors.Accent)
         }
-        IconButton(onClick = onDelete) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "Delete",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.error
-            )
+        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Filled.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp), tint = AppleColors.Error.copy(alpha = 0.7f))
         }
     }
 }
@@ -875,25 +1158,25 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
-            )
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = AppleColors.TextPrimary)
+            Text(description, style = MaterialTheme.typography.labelSmall, color = AppleColors.TextSecondary)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked, 
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AppleColors.Accent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = AppleColors.InputBackground,
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
     }
 }
 
@@ -904,56 +1187,70 @@ private fun buildAnnotatedMarkdown(text: String, colors: ColorScheme): Annotated
         lines.forEachIndexed { index, line ->
             when {
                 line.startsWith("# ") -> withStyle(
-                    SpanStyle(
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
+                    SpanStyle(color = AppleColors.Accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 ) { append(line) }
                 line.startsWith("## ") -> withStyle(
-                    SpanStyle(
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
+                    SpanStyle(color = AppleColors.Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 ) { append(line) }
                 line.startsWith("#") -> withStyle(
-                    SpanStyle(
-                        color = colors.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
+                    SpanStyle(color = AppleColors.Accent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 ) { append(line) }
                 line.startsWith("```") -> withStyle(
-                    SpanStyle(
-                        color = colors.tertiary,
-                        fontFamily = FontFamily.Monospace,
-                        background = colors.tertiaryContainer.copy(alpha = 0.35f)
-                    )
+                    SpanStyle(color = AppleColors.TextSecondary, fontFamily = FontFamily.Monospace, background = AppleColors.InputBackground.copy(alpha = 0.5f))
                 ) { append(line) }
                 line.startsWith("    ") && line.isNotBlank() -> withStyle(
-                    SpanStyle(
-                        color = colors.tertiary,
-                        fontFamily = FontFamily.Monospace,
-                        background = colors.tertiaryContainer.copy(alpha = 0.20f)
-                    )
+                    SpanStyle(color = AppleColors.TextSecondary, fontFamily = FontFamily.Monospace, background = AppleColors.InputBackground.copy(alpha = 0.3f))
                 ) { append(line) }
                 line.startsWith("> ") -> withStyle(
-                    SpanStyle(color = colors.secondary, fontStyle = FontStyle.Italic)
+                    SpanStyle(color = AppleColors.TextSecondary, fontStyle = FontStyle.Italic)
                 ) { append(line) }
                 line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ") ->
-                    withStyle(SpanStyle(color = colors.secondary)) { append(line) }
+                    withStyle(SpanStyle(color = AppleColors.TextSecondary)) { append(line) }
                 line.matches(Regex("^\\d+\\.\\s.*")) ->
-                    withStyle(SpanStyle(color = colors.secondary)) { append(line) }
+                    withStyle(SpanStyle(color = AppleColors.TextSecondary)) { append(line) }
                 line.matches(Regex("^[-*_]{3,}$")) ->
-                    withStyle(SpanStyle(color = colors.outline)) { append(line) }
-                else -> withStyle(SpanStyle(color = colors.onSurface)) { append(line) }
+                    withStyle(SpanStyle(color = AppleColors.InputBackground)) { append(line) }
+                else -> withStyle(SpanStyle(color = AppleColors.TextPrimary)) { append(line) }
             }
             if (index < lines.lastIndex) append('\n')
         }
     }
 
 // ── Fetch logic ───────────────────────────────────────────────────────────────
+private suspend fun performSingleFetch(
+    context: Context,
+    url: String,
+    htmlConverter: FlexmarkHtmlConverter,
+    apiGson: Gson,
+    cleanContent: Boolean,
+    includeTags: String,
+    excludeTags: String,
+    waitSeconds: Float,
+    onStart: suspend () -> Unit,
+    onSuccess: suspend (String) -> Unit,
+    onFailure: suspend (Throwable) -> Unit,
+    onComplete: suspend () -> Unit
+) {
+    onStart()
+    try {
+        val markdown = fetchMarkdown(
+            context = context,
+            converter = htmlConverter,
+            gson = apiGson,
+            url = url,
+            clean = cleanContent,
+            includeTags = includeTags,
+            excludeTags = excludeTags,
+            waitSeconds = waitSeconds
+        )
+        onSuccess(markdown)
+    } catch (e: Exception) {
+        onFailure(e)
+    } finally {
+        onComplete()
+    }
+}
+
 private suspend fun fetchMarkdown(
     context: Context,
     converter: FlexmarkHtmlConverter,
@@ -965,16 +1262,14 @@ private suspend fun fetchMarkdown(
     waitSeconds: Float
 ): String {
     val html = fetchHtmlWithWebView(context, url, waitSeconds, gson)
-    if (html.isBlank()) throw RuntimeException("Empty HTML received from WebView")
+    if (html.isBlank()) throw RuntimeException("Empty response from page")
 
     return withContext(Dispatchers.IO) {
         val document = Jsoup.parse(html)
         sanitizeDocument(document, clean, includeTags, excludeTags)
-        val bodyHtml = document.body()?.html()
-            ?: throw RuntimeException("No body element in HTML")
-        val markdown = converter.convert(bodyHtml)
-            ?: throw RuntimeException("Markdown conversion returned null")
-        if (markdown.isBlank()) throw RuntimeException("Page content was empty after filtering")
+        val bodyHtml = document.body()?.html() ?: throw RuntimeException("No content found")
+        val markdown = converter.convert(bodyHtml) ?: throw RuntimeException("Conversion failed")
+        if (markdown.isBlank()) throw RuntimeException("Content was empty after filtering")
         markdown
     }
 }
@@ -992,6 +1287,8 @@ private suspend fun fetchHtmlWithWebView(
             settings.domStorageEnabled = true
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
+            // Standard mobile user agent to avoid some anti-bot measures
+            settings.userAgentString = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         }
         val timeoutMs = (waitSeconds * 1000L).toLong().coerceAtLeast(2000L)
         var fetchJob: Job? = null
@@ -1007,7 +1304,6 @@ private suspend fun fetchHtmlWithWebView(
                         val html = if (!result.isNullOrBlank() && result != "null") {
                             gson.fromJson(result, String::class.java) ?: ""
                         } else ""
-                        if (html.isBlank()) throw RuntimeException("Failed to fetch HTML – empty response")
                         if (!cont.isCompleted) cont.resume(html) {}
                     } catch (e: Exception) {
                         if (!cont.isCompleted) cont.resumeWithException(e)
@@ -1025,9 +1321,12 @@ private suspend fun fetchHtmlWithWebView(
                 view: WebView?, errorCode: Int, description: String?, failingUrl: String?
             ) {
                 if (!cont.isCompleted) {
-                    cont.resumeWithException(
-                        RuntimeException("Failed to load page: $description")
-                    )
+                    val errorMsg = when (errorCode) {
+                        ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_TIMEOUT -> 
+                            "Connection error: The site is unreachable. Please check your internet."
+                        else -> "Could not load page ($errorCode)"
+                    }
+                    cont.resumeWithException(RuntimeException(errorMsg))
                 }
                 fetchJob?.cancel()
                 webView.stopLoading()
@@ -1035,7 +1334,13 @@ private suspend fun fetchHtmlWithWebView(
             }
         }
 
-        webView.loadUrl(url)
+        try {
+            webView.loadUrl(url)
+        } catch (e: Exception) {
+            if (!cont.isCompleted) cont.resumeWithException(e)
+            webView.destroy()
+        }
+        
         cont.invokeOnCancellation {
             fetchJob?.cancel()
             webView.stopLoading()
