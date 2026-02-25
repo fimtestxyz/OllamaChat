@@ -1,5 +1,9 @@
 package com.ollamachat.ui.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -7,12 +11,14 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ModelTraining
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ModelTraining
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -40,6 +46,7 @@ import com.ollamachat.ui.screens.logs.LogsScreen
 import com.ollamachat.ui.screens.settings.SettingsScreen
 import com.ollamachat.ui.screens.autopilot.AutoPilotScreen
 import com.ollamachat.ui.screens.urlconverter.UrlConverterScreen
+import com.ollamachat.ui.screens.search.SearchScreen
 
 sealed class Screen(
     val route: String,
@@ -66,6 +73,13 @@ sealed class Screen(
         title = "Converter",
         selectedIcon = Icons.Filled.Share,
         unselectedIcon = Icons.Outlined.Settings
+    )
+
+    data object Search : Screen(
+        route = "search",
+        title = "Search",
+        selectedIcon = Icons.Filled.Search,
+        unselectedIcon = Icons.Outlined.Search
     )
 
     data object Settings : Screen(
@@ -101,6 +115,7 @@ sealed class Screen(
 
 val bottomNavItems = listOf(
     Screen.Home,
+    Screen.Search,
     Screen.AutoPilot,
     Screen.UrlConverter,
     Screen.Models,
@@ -163,7 +178,27 @@ fun OllamaChatNavigation(
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = {
+                fadeIn(animationSpec = tween(300)) + slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(300)
+                )
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(300)) + slideOutOfContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(300)
+                )
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(300)) + slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = tween(300)
+                )
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(300)) + slideOutOfContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = tween(300)
+                )
+            }
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
@@ -174,6 +209,10 @@ fun OllamaChatNavigation(
                         navController.navigate(Screen.Chat.createRoute(sessionId))
                     }
                 )
+            }
+
+            composable(Screen.Search.route) {
+                SearchScreen()
             }
 
             composable(Screen.Models.route) {
