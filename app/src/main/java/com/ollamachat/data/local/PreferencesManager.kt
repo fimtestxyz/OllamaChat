@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.ollamachat.autopilot.AutoPilotPromptTemplates
+import com.ollamachat.data.model.SearchHistoryEntry
+import com.google.gson.reflect.TypeToken
 import com.ollamachat.ui.theme.AppTheme
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -44,16 +46,20 @@ class PreferencesManager @Inject constructor(
         private val KEY_AUTOPILOT_INITIAL_PROMPT = stringPreferencesKey("autopilot_initial_prompt")
         private val KEY_AUTOPILOT_NEXT_PROMPT = stringPreferencesKey("autopilot_next_prompt")
         private val KEY_AUTOPILOT_TIMEOUT_SECONDS = intPreferencesKey("autopilot_timeout_seconds")
+        private val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
 
         private const val DEFAULT_SERVER_URL = "http://localhost:11434"
         private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
         private const val DEFAULT_TEMPERATURE = 0.7f
         private const val DEFAULT_THEME = "LIGHT"
         private const val DEFAULT_PROFILE_ID = "tech_lead"
+        private const val MAX_SEARCH_HISTORY_ENTRIES = 30
     }
 
     private val _themeFlow = MutableStateFlow(AppTheme.LIGHT)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val searchHistoryType = object : TypeToken<List<SearchHistoryEntry>>() {}.type
 
     init {
         scope.launch {
@@ -97,6 +103,11 @@ class PreferencesManager @Inject constructor(
 
     val autopilotTimeoutSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[KEY_AUTOPILOT_TIMEOUT_SECONDS] ?: 90
+    }
+
+    val searchHistory: Flow<List<SearchHistoryEntry>> = context.dataStore.data.map { prefs ->
+        val json = prefs[KEY_SEARCH_HISTORY]
+        if (json.isNullOrBlank()) emptyList() else gson.fromJson(json, searchHistoryType)
     }
 
     val theme: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -177,6 +188,21 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTOPILOT_INITIAL_PROMPT] = AutoPilotPromptTemplates.DEFAULT.initialPrompt
             prefs[KEY_AUTOPILOT_NEXT_PROMPT] = AutoPilotPromptTemplates.DEFAULT.nextPrompt
+        }
+    }
+
+    suspend fun appendSearchHistory(entry: SearchHistoryEntry) {
+        context.dataStore.edit { prefs ->
+            val existing = prefs[KEY_SEARCH_HISTORY]?.let { gson.fromJson<List<SearchHistoryEntry>>(it, searchHistoryType) } ?: emptyList()
+            val deduped = existing.filterNot { it.query == entry.query }
+            val next = (listOf(entry) + deduped).take(MAX_SEARCH_HISTORY_ENTRIES)
+            prefs[KEY_SEARCH_HISTORY] = gson.toJson(next)
+        }
+    }
+
+    suspend fun clearSearchHistory() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(KEY_SEARCH_HISTORY)
         }
     }
 
