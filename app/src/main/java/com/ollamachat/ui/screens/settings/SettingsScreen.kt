@@ -1,5 +1,20 @@
 package com.ollamachat.ui.screens.settings
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.repeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,17 +59,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ollamachat.domain.model.ConnectionResult
 import com.ollamachat.ui.components.ConnectionStatusIndicator
 import com.ollamachat.ui.theme.AppTheme
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,9 +84,22 @@ fun SettingsScreen(
     onViewLogs: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    var shouldShake by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.connectionStatus) {
+        if (uiState.connectionStatus == null) {
+            Toast.makeText(context, "Server connection status: Not tested", Toast.LENGTH_SHORT).show()
+        } else if (uiState.connectionStatus is ConnectionResult.Error) {
+            shouldShake = true
+            delay(500)
+            shouldShake = false
+        }
+    }
 
     Scaffold(
         topBar = {
+// ... (rest of Scaffold stays similar, but I'll update the Badge and the Card)
             TopAppBar(
                 navigationIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +138,10 @@ fun SettingsScreen(
                 )
             }
             // Server Section
-            SectionCard(title = "Server") {
+            SectionCard(
+                title = "Server",
+                modifier = Modifier.shake(shouldShake)
+            ) {
                 OutlinedTextField(
                     value = uiState.serverUrl,
                     onValueChange = viewModel::onServerUrlChange,
@@ -127,7 +165,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ConnectionStatusBadge(status = uiState.connectionStatus)
+                    // ConnectionStatusBadge(status = uiState.connectionStatus)
 
                     Button(
                         onClick = { viewModel.saveAndTestConnectionAndLoadModels() },
@@ -549,42 +587,78 @@ fun ConnectionStatusBadge(
     status: ConnectionResult?,
     modifier: Modifier = Modifier
 ) {
-    val (icon, text, color) = when (status) {
-        is ConnectionResult.Success -> Triple(
-            Icons.Default.Check,
-            "Connected (${status.version})",
-            MaterialTheme.colorScheme.tertiary
-        )
-        is ConnectionResult.Error -> Triple(
-            Icons.Default.Close,
-            "Failed: ${status.message}",
-            MaterialTheme.colorScheme.error
-        )
-        null -> Triple(
-            null,
-            "Not tested",
-            MaterialTheme.colorScheme.outline
-        )
-    }
+    AnimatedContent(
+        targetState = status,
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(300)) + scaleIn())
+                .togetherWith(fadeOut(animationSpec = tween(300)) + scaleOut())
+        },
+        label = "ConnectionStatusBadgeAnimation"
+    ) { targetStatus ->
+        if (targetStatus == null) {
+            Spacer(modifier = Modifier.size(0.dp))
+        } else {
+            val (icon, text, color) = when (targetStatus) {
+                is ConnectionResult.Success -> Triple(
+                    Icons.Default.Check,
+                    "Connected (${targetStatus.version})",
+                    MaterialTheme.colorScheme.tertiary
+                )
+                is ConnectionResult.Error -> Triple(
+                    Icons.Default.Close,
+                    "Failed: ${targetStatus.message}",
+                    MaterialTheme.colorScheme.error
+                )
+            }
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.padding(end = 4.dp)
-            )
+            Row(
+                modifier = modifier,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = color
+                )
+            }
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = color
-        )
     }
+}
+
+@Composable
+fun Modifier.shake(enabled: Boolean): Modifier {
+    val transition = updateTransition(targetState = enabled, label = "shake")
+    val shakeOffset by transition.animateFloat(
+        transitionSpec = {
+            if (targetState) {
+                keyframes {
+                    durationMillis = 500
+                    0f at 0
+                    -10f at 50
+                    10f at 100
+                    -10f at 150
+                    10f at 200
+                    -10f at 250
+                    10f at 300
+                    -5f at 350
+                    5f at 400
+                    0f at 500
+                }
+            } else {
+                tween(0)
+            }
+        },
+        label = "shakeOffset"
+    ) {
+        0f
+    }
+    return this.offset(x = shakeOffset.dp)
 }
 
 @Composable
