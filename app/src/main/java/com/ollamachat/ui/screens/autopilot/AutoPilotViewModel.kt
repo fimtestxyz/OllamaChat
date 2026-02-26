@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
@@ -66,17 +67,35 @@ class AutoPilotViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AutoPilotUiState())
     val uiState: StateFlow<AutoPilotUiState> = _uiState.asStateFlow()
 
+    private var installedModelNames: List<String> = emptyList()
+
     private var autopilotJob: Job? = null
 
     init {
         // Initialize model from Settings default + load available models
         viewModelScope.launch {
-            val defaultModel = preferencesManager.getDefaultModel()
-            val installed = getInstalledModelsUseCase().map { it.name }
-            _uiState.value = _uiState.value.copy(
-                modelName = defaultModel,
-                availableModels = installed.ifEmpty { listOf(defaultModel) }
-            )
+            try {
+                val installed = getInstalledModelsUseCase().map { it.name }
+                installedModelNames = installed
+                _uiState.update { state ->
+                    state.copy(
+                        availableModels = mergeAvailableModels(state.modelName, installedModelNames)
+                    )
+                }
+            } catch (_: Exception) {
+                // keep the default list
+            }
+        }
+
+        viewModelScope.launch {
+            preferencesManager.defaultModel.collect { defaultModel ->
+                _uiState.update { state ->
+                    state.copy(
+                        modelName = defaultModel,
+                        availableModels = mergeAvailableModels(defaultModel, installedModelNames)
+                    )
+                }
+            }
         }
 
         // Collect all sessions and filter AutoPilot ones
@@ -454,6 +473,11 @@ class AutoPilotViewModel @Inject constructor(
             }
         }
         return turns
+    }
+
+    private fun mergeAvailableModels(selectedModel: String, models: List<String>): List<String> {
+        val base = if (models.isEmpty()) listOf(selectedModel) else models
+        return if (base.contains(selectedModel)) base else base + selectedModel
     }
 
 }

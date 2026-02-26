@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -289,9 +290,13 @@ fun SearchScreen(
                 ResultCard(
                     index = index,
                     result = result,
-                    onCopy = { text ->
+                    onCopyMarkdown = { text ->
                         clipboard.setText(AnnotatedString(text))
                         scope.launch { snackbar.showSnackbar("Copied markdown") }
+                    },
+                    onCopyUrl = { url ->
+                        clipboard.setText(AnnotatedString(url))
+                        scope.launch { snackbar.showSnackbar("URL copied to clipboard") }
                     }
                 )
             }
@@ -303,8 +308,11 @@ fun SearchScreen(
 private fun ResultCard(
     index: Int,
     result: SearchResult,
-    onCopy: (String) -> Unit
+    onCopyMarkdown: (String) -> Unit,
+    onCopyUrl: (String) -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -323,7 +331,6 @@ private fun ResultCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
@@ -337,20 +344,36 @@ private fun ResultCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${index + 1}",
+                    text = "#${index + 1}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    color = Color(0xFF0D47A1),
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 8.dp)
                 )
             }
 
-            Text(
-                text = result.url,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = result.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { uriHandler.openUri(result.url) },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(onClick = { onCopyUrl(result.url) }) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copy URL"
+                    )
+                }
+            }
 
             result.snippet?.let {
                 Text(
@@ -385,7 +408,7 @@ private fun ResultCard(
                 }
 
                 Button(
-                    onClick = { onCopy(markdown) },
+                    onClick = { onCopyMarkdown(markdown) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(

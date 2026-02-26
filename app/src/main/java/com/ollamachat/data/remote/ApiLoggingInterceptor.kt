@@ -16,11 +16,6 @@ class ApiLoggingInterceptor : Interceptor {
         val requestBodyText = request.body?.let { bodyToString(it) } ?: ""
         val response = chain.proceed(request)
         val durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startMs)
-        val path = request.url.encodedPath
-        if (path.contains("/api/chat")) {
-            return response
-        }
-
         val responseBodyText = response.peekBody(Long.MAX_VALUE).string()
         ApiLogger.log(
             ApiLogEntry(
