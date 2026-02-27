@@ -9,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,6 +54,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import com.ollamachat.data.model.HistoryDateFilter
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
@@ -61,6 +71,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -97,11 +108,7 @@ fun SearchScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val searchActionWidth = 92.dp
-    val searchFieldMaxWidth = (configuration.screenWidthDp.dp - searchActionWidth - 20.dp).coerceAtLeast(140.dp)
-
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
@@ -127,11 +134,15 @@ fun SearchScreen(
 
     val executeSearch: () -> Unit = {
         scope.launch {
-            if (drawerState.isOpen) {
-                drawerState.close()
-            }
+            drawerState.close()
+            viewModel.search()
         }
-        viewModel.search()
+    }
+
+    LaunchedEffect(state.isSearching) {
+        if (state.isSearching && drawerState.isOpen) {
+            drawerState.close()
+        }
     }
 
     ModalNavigationDrawer(
@@ -139,6 +150,16 @@ fun SearchScreen(
         drawerContent = {
             SearchHistoryDrawer(
                 history = state.history,
+                filterQuery = state.historyFilterQuery,
+                dateFilter = state.historyDateFilter,
+                expandedEntryId = state.historyDrawerState.expandedEntryId,
+                initialScrollIndex = state.historyDrawerState.scrollIndex,
+                onFilterQueryChange = { query ->
+                    viewModel.updateHistoryFilter(query, state.historyDateFilter)
+                },
+                onDateFilterChange = { filter ->
+                    viewModel.updateHistoryFilter(state.historyFilterQuery, filter)
+                },
                 onRestore = { entry ->
                     viewModel.restoreHistory(entry)
                     scope.launch { drawerState.close() }
@@ -148,54 +169,142 @@ fun SearchScreen(
                     viewModel.search(entry.query)
                     scope.launch { drawerState.close() }
                 },
+                onTogglePin = viewModel::toggleHistoryPin,
                 onClear = {
                     viewModel.clearHistory()
+                    scope.launch { snackbarHostState.showSnackbar("Cleared history (pinned entries preserved)") }
                     scope.launch { drawerState.close() }
                 },
-                onClose = { scope.launch { drawerState.close() } }
+                onClose = { scope.launch { drawerState.close() } },
+                onToggleExpand = viewModel::onHistoryEntryExpand,
+                onScrollPositionChange = viewModel::onHistoryScroll
             )
         }
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = "Search",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (state.hasSearched) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(imageVector = Icons.Default.History, contentDescription = "History")
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${state.results.size} result(s)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "Search",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (state.hasSearched) {
+                                    Text(
+                                        text = "${state.results.size} result(s)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            TextButton(onClick = {
+                                viewModel.resetSearch()
+                                focusManager.clearFocus()
+                            }) {
+                                Text(
+                                    text = "+ New",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(imageVector = Icons.Default.History, contentDescription = "History")
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = {
-                            viewModel.resetSearch()
-                            focusManager.clearFocus()
-                        }) {
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TextField(
+                                value = state.query,
+                                onValueChange = viewModel::onQueryChange,
+                                placeholder = { Text("Search web contents...") },
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .weight(1f),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                trailingIcon = {
+                                    if (state.query.isNotEmpty()) {
+                                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    executeSearch()
+                                    focusManager.clearFocus()
+                                }),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                    cursorColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
                             Text(
-                                text = "+ New",
+                                text = "Search",
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                modifier = Modifier.clickable {
+                                    executeSearch()
+                                    focusManager.clearFocus()
+                                }
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Show top:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RESULT_LIMIT_OPTIONS.forEach { limit ->
+                                val isSelected = state.resultLimit == limit
+                                Surface(
+                                    onClick = { viewModel.onResultLimitChange(limit) },
+                                    shape = CircleShape,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                ) {
+                                    Text(
+                                        text = "$limit",
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             },
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
         ) { paddingValues ->
@@ -203,25 +312,49 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(top = 4.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                SearchControls(
-                    state = state,
-                    searchFieldMaxWidth = searchFieldMaxWidth,
-                    onSearch = executeSearch,
-                    onQueryChange = viewModel::onQueryChange,
-                    onLimitChange = viewModel::onResultLimitChange,
-                    onCopyAll = {
-                        clipboard.setText(AnnotatedString(viewModel.getAggregatedMarkdown()))
-                        scope.launch { snackbarHostState.showSnackbar("All markdown copied to clipboard") }
-                    },
-                    onDownload = {
-                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                        val fileName = "Search_${state.query.take(20).replace(" ", "_")}_$timeStamp.md"
-                        exportLauncher.launch(fileName)
+                if (state.results.isNotEmpty() && !state.isSearching) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(viewModel.getAggregatedMarkdown()))
+                                scope.launch { snackbarHostState.showSnackbar("All markdown copied to clipboard") }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, null, Modifier.size(18.dp))
+                            Text("Copy All", modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                        Button(
+                            onClick = {
+                                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                val fileName = "Search_${state.query.take(20).replace(" ", "_")}_$timeStamp.md"
+                                exportLauncher.launch(fileName)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                            Text("Download", modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
-                )
+                }
 
                 if (state.isSearching) {
                     LinearProgressIndicator(
@@ -287,7 +420,7 @@ private fun SearchControls(
     onDownload: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -535,12 +668,26 @@ private fun ResultCard(
 @Composable
 private fun SearchHistoryDrawer(
     history: List<SearchHistoryEntry>,
+    filterQuery: String,
+    dateFilter: HistoryDateFilter,
+    expandedEntryId: String?,
+    initialScrollIndex: Int,
+    onFilterQueryChange: (String) -> Unit,
+    onDateFilterChange: (HistoryDateFilter) -> Unit,
+    onTogglePin: (String) -> Unit,
     onRestore: (SearchHistoryEntry) -> Unit,
     onSearchAgain: (SearchHistoryEntry) -> Unit,
     onClear: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onToggleExpand: (String?) -> Unit,
+    onScrollPositionChange: (Int) -> Unit
 ) {
     val formatter = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+
+    LaunchedEffect(listState.firstVisibleItemIndex) {
+        onScrollPositionChange(listState.firstVisibleItemIndex)
+    }
 
     ModalDrawerSheet(
         modifier = Modifier
@@ -591,6 +738,37 @@ private fun SearchHistoryDrawer(
             }
         }
 
+        OutlinedTextField(
+            value = filterQuery,
+            onValueChange = onFilterQueryChange,
+            placeholder = { Text("Filter by query") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HistoryDateFilter.values().forEach { filter ->
+                FilterChip(
+                    selected = dateFilter == filter,
+                    onClick = { onDateFilterChange(filter) },
+                    label = { Text(filter.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
 
         if (history.isEmpty()) {
@@ -618,11 +796,22 @@ private fun SearchHistoryDrawer(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                itemsIndexed(history, key = { index, entry -> entry.timestamp + index }) { _, entry ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                itemsIndexed(history, key = { _, entry -> entry.id }) { _, entry ->
+                    val isExpanded = entry.id == expandedEntryId
                     SearchHistoryRow(
                         entry = entry,
                         formatter = formatter,
+                        isExpanded = isExpanded,
+                        onExpand = {
+                            val nextId = if (isExpanded) null else entry.id
+                            onToggleExpand(nextId)
+                        },
+                        onPinToggle = { onTogglePin(entry.id) },
                         onRestore = { onRestore(entry) },
                         onSearchAgain = { onSearchAgain(entry) }
                     )
@@ -636,6 +825,9 @@ private fun SearchHistoryDrawer(
 private fun SearchHistoryRow(
     entry: SearchHistoryEntry,
     formatter: SimpleDateFormat,
+    isExpanded: Boolean,
+    onExpand: () -> Unit,
+    onPinToggle: () -> Unit,
     onRestore: () -> Unit,
     onSearchAgain: () -> Unit
 ) {
@@ -647,49 +839,75 @@ private fun SearchHistoryRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clickable(onClick = onRestore)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = entry.query,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = formatter.format(Date(entry.timestamp)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier.weight(1f).clickable(onClick = onExpand)
+                ) {
+                    Text(
+                        text = entry.query,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatter.format(Date(entry.timestamp)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (entry.pinned) {
+                        Text(
+                            "Pinned",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
+                    IconButton(onClick = onPinToggle) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = if (entry.pinned) "Unpin" else "Pin",
+                            tint = if (entry.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
+
             Text(
                 text = "${entry.results.size} result(s) · Top ${entry.resultLimit}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
             )
-            entry.results.firstOrNull()?.let { first ->
-                Text(
-                    text = first.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextButton(onClick = onRestore) { Text("Restore") }
-                TextButton(onClick = onSearchAgain) { Text("Search again") }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entry.results.firstOrNull()?.let { first ->
+                        Text(
+                            text = first.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(onClick = onRestore) { Text("Restore") }
+                        TextButton(onClick = onSearchAgain) { Text("Search again") }
+                    }
+                }
             }
         }
     }

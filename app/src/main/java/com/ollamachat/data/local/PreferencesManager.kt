@@ -12,6 +12,7 @@ import com.google.gson.Gson
 import com.ollamachat.autopilot.AutoPilotPromptTemplates
 import com.ollamachat.data.model.SearchHistoryEntry
 import com.google.gson.reflect.TypeToken
+import com.ollamachat.data.model.HistoryDrawerState
 import com.ollamachat.ui.theme.AppTheme
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.UUID
+
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ollamachat")
 
@@ -47,6 +50,7 @@ class PreferencesManager @Inject constructor(
         private val KEY_AUTOPILOT_NEXT_PROMPT = stringPreferencesKey("autopilot_next_prompt")
         private val KEY_AUTOPILOT_TIMEOUT_SECONDS = intPreferencesKey("autopilot_timeout_seconds")
         private val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
+        private val KEY_HISTORY_DRAWER_STATE = stringPreferencesKey("history_drawer_state")
 
         private const val DEFAULT_SERVER_URL = "http://localhost:11434"
         private const val DEFAULT_MODEL_VALUE = "llama3.2:latest"
@@ -60,6 +64,7 @@ class PreferencesManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val searchHistoryType = object : TypeToken<List<SearchHistoryEntry>>() {}.type
+    private val historyDrawerStateType = object : TypeToken<HistoryDrawerState>() {}.type
 
     init {
         scope.launch {
@@ -108,6 +113,11 @@ class PreferencesManager @Inject constructor(
     val searchHistory: Flow<List<SearchHistoryEntry>> = context.dataStore.data.map { prefs ->
         val json = prefs[KEY_SEARCH_HISTORY]
         if (json.isNullOrBlank()) emptyList() else gson.fromJson(json, searchHistoryType)
+    }
+
+    val historyDrawerState: Flow<HistoryDrawerState> = context.dataStore.data.map { prefs ->
+        val json = prefs[KEY_HISTORY_DRAWER_STATE]
+        if (json.isNullOrBlank()) HistoryDrawerState() else gson.fromJson(json, historyDrawerStateType)
     }
 
     val theme: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -191,18 +201,42 @@ class PreferencesManager @Inject constructor(
         }
     }
 
-    suspend fun appendSearchHistory(entry: SearchHistoryEntry) {
+    private suspend fun updateHistoryEntries(transform: (List<SearchHistoryEntry>) -> List<SearchHistoryEntry>) {
         context.dataStore.edit { prefs ->
             val existing = prefs[KEY_SEARCH_HISTORY]?.let { gson.fromJson<List<SearchHistoryEntry>>(it, searchHistoryType) } ?: emptyList()
-            val deduped = existing.filterNot { it.query == entry.query }
-            val next = (listOf(entry) + deduped).take(MAX_SEARCH_HISTORY_ENTRIES)
+            val next = transform(existing)
             prefs[KEY_SEARCH_HISTORY] = gson.toJson(next)
         }
     }
 
-    suspend fun clearSearchHistory() {
+    suspend fun appendSearchHistory(entry: SearchHistoryEntry) {
+        updateHistoryEntries { existing ->
+            val normalized = entry.copy(id = entry.id.ifBlank { java.util.UUID.randomUUID().toString() })
+            val deduped = existing.filterNot { it.query.equals(entry.query, ignoreCase = true) && !it.pinned }
+            val combined = listOf(normalized) + deduped
+            val pinned = combined.filter { it.pinned }
+            val unpinned = combined.filter { !it.pinned }
+            (pinned + unpinned).take(MAX_SEARCH_HISTORY_ENTRIES)
+        }
+    }
+
+    suspend fun toggleSearchHistoryPin(entryId: String) {
+        updateHistoryEntries { entries ->
+            entries.map { entry ->
+                if (entry.id == entryId) entry.copy(pinned = !entry.pinned) else entry
+            }
+        }
+    }
+
+    suspend fun clearSearchHistory(keepPinned: Boolean = true) {
+        updateHistoryEntries { entries ->
+            if (keepPinned) entries.filter { it.pinned } else emptyList()
+        }
+    }
+
+    suspend fun saveHistoryDrawerState(state: HistoryDrawerState) {
         context.dataStore.edit { prefs ->
-            prefs.remove(KEY_SEARCH_HISTORY)
+            prefs[KEY_HISTORY_DRAWER_STATE] = gson.toJson(state)
         }
     }
 
